@@ -11,7 +11,8 @@ import java.util.Locale;
 /**
  * Include / exclude globs split by files and directories.
  * Patterns are comma- or semicolon-separated. A bare {@code *.java} or {@code src}
- * matches in any directory.
+ * matches in any directory, including the search root (Java's {@code **}/{@code x}
+ * alone does not match a root-level {@code x}, so both forms are registered).
  */
 public final class FilePathFilter {
 
@@ -160,20 +161,27 @@ public final class FilePathFilter {
         if (glob == null || glob.isEmpty()) {
             return;
         }
-        try {
-            matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + glob));
-        } catch (IllegalArgumentException ignored) {
-            return;
+        register(matchers, glob);
+        // Java PathMatcher: "**/x" does not match a root-level "x" (unlike ripgrep / gitignore).
+        if (glob.startsWith("**/")) {
+            String withoutStars = glob.substring(3);
+            if (!withoutStars.isEmpty()) {
+                register(matchers, withoutStars);
+            }
         }
         if (glob.endsWith("/**")) {
             String base = glob.substring(0, glob.length() - 3);
             if (!base.isEmpty()) {
-                try {
-                    matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + base));
-                } catch (IllegalArgumentException ignored) {
-                    // the broader pattern is already registered
-                }
+                register(matchers, base);
             }
+        }
+    }
+
+    private static void register(List<PathMatcher> matchers, String glob) {
+        try {
+            matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + glob));
+        } catch (IllegalArgumentException ignored) {
+            // skip invalid patterns; other registered forms may still apply
         }
     }
 
