@@ -20,7 +20,9 @@ public final class SearchHistory {
         QUICK_OPEN_FOLDER("quickopen.folder"),
         QUICK_OPEN_EXTENSION("quickopen.extension"),
         EXPLORER_PROJECT_FILTER("explorer.project.filter"),
-        EXPLORER_FILE_FILTER("explorer.file.filter");
+        EXPLORER_FILE_FILTER("explorer.file.filter"),
+        EXPLORER_FILE_PROJECT("explorer.file.project"),
+        QUICK_OPEN_PROJECT("quickopen.project");
 
         private final String key;
 
