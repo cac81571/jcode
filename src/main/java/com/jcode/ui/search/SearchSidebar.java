@@ -1,5 +1,6 @@
 package com.jcode.ui.search;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import com.jcode.model.ReplaceResult;
 import com.jcode.model.SearchFileGroup;
 import com.jcode.model.SearchMatch;
@@ -154,6 +155,7 @@ public final class SearchSidebar extends JPanel {
 
         queryField.setEditable(true);
         queryField.setToolTipText("検索キーワード（履歴から選択可 / 右クリックで履歴クリア）");
+        setComboPlaceholder(queryField, "検索キーワード…");
         configureFilter(
                 includeFileField,
                 "対象ファイル（カンマ区切りの glob。空ならすべて）",
@@ -199,7 +201,7 @@ public final class SearchSidebar extends JPanel {
         titleRow.add(extensionsBtn, BorderLayout.WEST);
         titleRow.add(opts, BorderLayout.EAST);
 
-        replaceField.putClientProperty("JTextField.placeholderText", "置換文字列");
+        replaceField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "置換文字列");
         replaceField.setToolTipText("置換後の文字列");
 
         searchBtn.setToolTipText("検索 (Enter)");
@@ -573,7 +575,7 @@ public final class SearchSidebar extends JPanel {
         for (String item : SearchHistory.all(kind)) {
             model.addElement(item);
         }
-        combo.getEditor().setItem(current);
+        setComboEditorText(combo, current);
     }
 
     private void installHistoryPopup(JComboBox<String> combo, SearchHistory.Kind kind, String clearLabel) {
@@ -581,6 +583,7 @@ public final class SearchSidebar extends JPanel {
         JMenuItem clear = new JMenuItem(clearLabel);
         clear.addActionListener(e -> {
             SearchHistory.clear(kind);
+            setComboEditorText(combo, "");
             if (kind == SearchHistory.Kind.QUERY) {
                 reloadHistoryModel();
             } else {
@@ -1543,9 +1546,20 @@ public final class SearchSidebar extends JPanel {
     }
 
     private static void setComboPlaceholder(JComboBox<String> combo, String placeholder) {
+        combo.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, placeholder);
         Component editor = combo.getEditor().getEditorComponent();
         if (editor instanceof JTextComponent text) {
-            text.putClientProperty("JTextField.placeholderText", placeholder);
+            text.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, placeholder);
+        }
+    }
+
+    /** Sets editor text without leaving a history item selected when blank (so placeholder shows). */
+    private static void setComboEditorText(JComboBox<String> combo, String text) {
+        String value = text == null ? "" : text;
+        combo.getEditor().setItem(value);
+        if (value.isBlank()) {
+            combo.setSelectedIndex(-1);
+            combo.getEditor().setItem("");
         }
     }
 
