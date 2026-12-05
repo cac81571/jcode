@@ -88,7 +88,7 @@ public final class WorkspaceFiles {
         hits.sort(Comparator
                 .comparingInt(Hit::score)
                 .thenComparing(h -> h.relative().toLowerCase(Locale.ROOT)));
-        if (hits.size() > limit) {
+        if (limit > 0 && hits.size() > limit) {
             return List.copyOf(hits.subList(0, limit));
         }
         return hits;

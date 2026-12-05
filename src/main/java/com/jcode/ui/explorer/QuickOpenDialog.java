@@ -3,7 +3,6 @@ package com.jcode.ui.explorer;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.jcode.service.SearchHistory;
 import com.jcode.service.WorkspaceFiles;
-import com.jcode.ui.ClipboardPaths;
 import com.jcode.ui.UiFonts;
 
 import javax.swing.AbstractAction;
@@ -46,8 +45,6 @@ import java.util.function.Consumer;
  * VS Code-like Quick Open: partial path match over workspace files.
  */
 public final class QuickOpenDialog extends JDialog {
-
-    private static final int RESULT_LIMIT = 80;
 
     private final JLabel projectNameLabel = new JLabel(" ");
     private final DefaultComboBoxModel<String> queryHistory = new DefaultComboBoxModel<>();
@@ -99,12 +96,7 @@ public final class QuickOpenDialog extends JDialog {
                 "拡張子。カンマ区切りで複数（ドットは不要）。履歴から選択可",
                 "拡張子履歴をクリア");
         setProjectNameLabel(workspaceRoot);
-        String clip = ClipboardPaths.readText();
-        if (!clip.isEmpty()) {
-            setComboEditorText(queryField, clip);
-        } else {
-            showLastValue(queryField, SearchHistory.Kind.QUICK_OPEN_FILENAME);
-        }
+        showLastValue(queryField, SearchHistory.Kind.QUICK_OPEN_FILENAME);
         showLastValue(folderField, SearchHistory.Kind.QUICK_OPEN_FOLDER);
         showLastValue(extensionField, SearchHistory.Kind.QUICK_OPEN_EXTENSION);
         extensionField.setPreferredSize(new Dimension(180, extensionField.getPreferredSize().height));
@@ -373,7 +365,7 @@ public final class QuickOpenDialog extends JDialog {
                 return;
             }
             List<WorkspaceFiles.Hit> hits = WorkspaceFiles.filter(
-                    root, indexed, query, folders, extensions, RESULT_LIMIT);
+                    root, indexed, query, folders, extensions, 0);
             model.clear();
             for (WorkspaceFiles.Hit hit : hits) {
                 model.addElement(hit);
@@ -381,7 +373,7 @@ public final class QuickOpenDialog extends JDialog {
             if (!hits.isEmpty()) {
                 list.setSelectedIndex(0);
             }
-            String shown = hits.size() + (hits.size() >= RESULT_LIMIT ? "+" : "") + " 件";
+            String shown = hits.size() + " 件";
             String scope = scopeText(folders, extensions);
             if (query.isBlank() && scope.isEmpty()) {
                 status.setText(indexed.size() + " ファイル · 絞り込みなし");

@@ -4,9 +4,7 @@ import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import java.awt.Toolkit;
-import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
-import java.awt.datatransfer.Transferable;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
@@ -61,35 +59,5 @@ public final class ClipboardPaths {
             return;
         }
         Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
-    }
-
-    /**
-     * First line of clipboard text, trimmed. Empty when unavailable or blank.
-     */
-    public static String readText() {
-        try {
-            Transferable contents = Toolkit.getDefaultToolkit().getSystemClipboard().getContents(null);
-            if (contents == null || !contents.isDataFlavorSupported(DataFlavor.stringFlavor)) {
-                return "";
-            }
-            Object data = contents.getTransferData(DataFlavor.stringFlavor);
-            if (!(data instanceof String text)) {
-                return "";
-            }
-            String trimmed = text.trim();
-            if (trimmed.isEmpty()) {
-                return "";
-            }
-            int lineBreak = trimmed.indexOf('\n');
-            if (lineBreak >= 0) {
-                trimmed = trimmed.substring(0, lineBreak).trim();
-            }
-            if (trimmed.endsWith("\r")) {
-                trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
-            }
-            return trimmed;
-        } catch (Exception ex) {
-            return "";
-        }
     }
 }
