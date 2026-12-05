@@ -2,6 +2,7 @@ package com.jcode.ui;
 
 import com.jcode.service.ExternalOpener;
 import com.jcode.service.GitService;
+import com.jcode.service.OpenEditorsSession;
 import com.jcode.service.ProjectCatalog;
 import com.jcode.service.RecentItems;
 import com.jcode.service.RipgrepLocator;
@@ -82,6 +83,7 @@ public final class MainFrame extends JFrame {
 
     private Path workspaceRoot;
     private GitService gitService;
+    private boolean restoringOpenEditors;
     private JMenu recentMenu;
     private JSplitPane mainSplit;
     private int sidebarWidthBeforeGit = SIDEBAR_WIDTH;
@@ -121,6 +123,32 @@ public final class MainFrame extends JFrame {
         if (last != null) {
             openWorkspace(last);
         }
+    }
+
+    /** Reopens disk files that were open in the previous session. */
+    public void restoreOpenEditors() {
+        List<Path> files = OpenEditorsSession.files();
+        if (files.isEmpty()) {
+            return;
+        }
+        Path active = OpenEditorsSession.active();
+        restoringOpenEditors = true;
+        try {
+            for (Path file : files) {
+                try {
+                    editors.open(file);
+                } catch (IOException ignored) {
+                    // skip missing / unreadable files
+                }
+            }
+            if (active != null) {
+                editors.activate(active);
+            }
+        } finally {
+            restoringOpenEditors = false;
+        }
+        fileTree.setOpenEditors(editors.openDiskFiles());
+        persistOpenEditors();
     }
 
     public void openWorkspace(Path path) {
@@ -420,6 +448,7 @@ public final class MainFrame extends JFrame {
         });
 
         fileTree.setOnOpenFile(this::openFile);
+        fileTree.setOnCloseFile(editors::close);
         fileTree.setOnPreviewFile(this::previewOutline);
         fileTree.setOnShowFileHistory(this::showFileHistory);
         fileTree.setOnSearchDirectory(this::searchInDirectory);
@@ -502,6 +531,11 @@ public final class MainFrame extends JFrame {
         });
         gitPanel.getInitButton().addActionListener(e -> initGit());
 
+        editors.setOnOpenEditorsChanged(() -> {
+            fileTree.setOpenEditors(editors.openDiskFiles());
+            persistOpenEditors();
+        });
+        fileTree.setOpenEditors(editors.openDiskFiles());
         editors.setOnActiveChanged(editor -> {
             if (editor == null) {
                 return;
@@ -512,12 +546,26 @@ public final class MainFrame extends JFrame {
                     : file.toString();
             statusBar.setRight(rel.replace('\\', '/'));
             if (!editor.isVirtual()) {
-                fileTree.reveal(file);
                 syncFileHistoryWithEditor(file);
+                fileTree.highlightOpenEditor(file);
+                fileTree.reveal(file);
             }
+            persistOpenEditors();
             refreshOutline();
         });
         editors.setOnTextChanged(editor -> outlineTimer.restart());
+    }
+
+    private void persistOpenEditors() {
+        if (restoringOpenEditors) {
+            return;
+        }
+        Path active = null;
+        CodeEditorPane editor = editors.getActiveEditor();
+        if (editor != null && !editor.isVirtual()) {
+            active = editor.getFile();
+        }
+        OpenEditorsSession.save(editors.openDiskFiles(), active);
     }
 
     private void openFolder() {
@@ -1092,6 +1140,7 @@ public final class MainFrame extends JFrame {
         } catch (IOException ignored) {
             // still exit
         }
+        persistOpenEditors();
         gitPanel.clear();
         gitService = null;
         dispose();

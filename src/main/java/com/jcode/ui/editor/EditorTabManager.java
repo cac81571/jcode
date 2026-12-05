@@ -44,6 +44,8 @@ public final class EditorTabManager {
     };
     private Consumer<CodeEditorPane> onTextChanged = e -> {
     };
+    private Runnable onOpenEditorsChanged = () -> {
+    };
 
     public EditorTabManager() {
         tabs.addChangeListener(e -> {
@@ -66,6 +68,23 @@ public final class EditorTabManager {
     public void setOnTextChanged(Consumer<CodeEditorPane> onTextChanged) {
         this.onTextChanged = onTextChanged != null ? onTextChanged : e -> {
         };
+    }
+
+    public void setOnOpenEditorsChanged(Runnable onOpenEditorsChanged) {
+        this.onOpenEditorsChanged = onOpenEditorsChanged != null ? onOpenEditorsChanged : () -> {
+        };
+    }
+
+    /** Non-virtual open files in editor-tab order. */
+    public List<Path> openDiskFiles() {
+        List<Path> files = new ArrayList<>();
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            CodeEditorPane editor = editorAt(i);
+            if (editor != null && !editor.isVirtual()) {
+                files.add(editor.getFile());
+            }
+        }
+        return List.copyOf(files);
     }
 
     public CodeEditorPane findOpen(Path file) {
@@ -102,6 +121,7 @@ public final class EditorTabManager {
         int at = tabs.indexOfComponent(editor.getComponent());
         tabs.setTabComponentAt(at, createTabHeader(title, () -> closeEditor(editor)));
         tabs.setSelectedComponent(editor.getComponent());
+        onOpenEditorsChanged.run();
         return editor;
     }
 
@@ -233,6 +253,22 @@ public final class EditorTabManager {
         }
         CodeEditorPane editor = getActiveEditor();
         return editor == null || closeEditor(editor);
+    }
+
+    /** Closes the editor tab for {@code file} if open. */
+    public boolean close(Path file) {
+        CodeEditorPane editor = findOpen(file);
+        return editor == null || closeEditor(editor);
+    }
+
+    /** Selects an already-open editor tab. */
+    public boolean activate(Path file) {
+        CodeEditorPane editor = findOpen(file);
+        if (editor == null) {
+            return false;
+        }
+        tabs.setSelectedComponent(editor.getComponent());
+        return true;
     }
 
     public void refreshDirtyIndicators() {
@@ -424,6 +460,7 @@ public final class EditorTabManager {
         }
         tabs.remove(editor.getComponent());
         openEditors.remove(editor.getFile());
+        onOpenEditorsChanged.run();
         return true;
     }
 

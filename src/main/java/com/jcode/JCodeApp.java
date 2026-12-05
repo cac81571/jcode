@@ -29,6 +29,7 @@ public final class JCodeApp {
             } else {
                 frame.restoreSessionIfNeeded();
             }
+            frame.restoreOpenEditors();
         });
     }
 }

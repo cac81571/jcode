@@ -21,6 +21,7 @@ public final class SearchHistory {
         QUICK_OPEN_EXTENSION("quickopen.extension"),
         EXPLORER_PROJECT_FILTER("explorer.project.filter"),
         EXPLORER_FILE_FILTER("explorer.file.filter"),
+        EXPLORER_OPEN_FILTER("explorer.open.filter"),
         EXPLORER_FILE_PROJECT("explorer.file.project"),
         QUICK_OPEN_PROJECT("quickopen.project"),
         SEARCH_PROJECT("search.project");
