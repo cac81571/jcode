@@ -449,6 +449,7 @@ public final class MainFrame extends JFrame {
 
         fileTree.setOnOpenFile(this::openFile);
         fileTree.setOnCloseFile(editors::close);
+        fileTree.setOnOpenFileSet(this::openFileSet);
         fileTree.setOnPreviewFile(this::previewOutline);
         fileTree.setOnShowFileHistory(this::showFileHistory);
         fileTree.setOnSearchDirectory(this::searchInDirectory);
@@ -659,6 +660,34 @@ public final class MainFrame extends JFrame {
             JOptionPane.showMessageDialog(this, "Cannot open file:\n" + ex.getMessage(),
                     "Open", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    private void openFileSet(List<Path> files) {
+        if (files == null || files.isEmpty()) {
+            return;
+        }
+        Path lastOpened = null;
+        int opened = 0;
+        for (Path file : files) {
+            if (file == null || !Files.isRegularFile(file)) {
+                continue;
+            }
+            try {
+                editors.open(file);
+                RecentItems.rememberFile(file);
+                lastOpened = file;
+                opened++;
+            } catch (IOException ignored) {
+                // skip unreadable files
+            }
+        }
+        refreshRecentMenu();
+        fileTree.setOpenEditors(editors.openDiskFiles());
+        if (lastOpened != null) {
+            editors.activate(lastOpened);
+            fileTree.highlightOpenEditor(lastOpened);
+        }
+        statusBar.setLeft("FileSet: " + opened + " ファイルを開きました");
     }
 
     private void searchInDirectory(Path dir) {

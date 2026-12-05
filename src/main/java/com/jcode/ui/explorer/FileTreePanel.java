@@ -2,6 +2,7 @@ package com.jcode.ui.explorer;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import com.jcode.service.ExternalOpener;
+import com.jcode.service.FileSetStore;
 import com.jcode.service.ProjectCatalog;
 import com.jcode.service.SakuraLauncher;
 import com.jcode.service.SearchHistory;
@@ -72,19 +73,28 @@ public final class FileTreePanel extends JPanel {
     private static final int TAB_PROJECTS = 0;
     private static final int TAB_FILES = 1;
     private static final int TAB_OPEN = 2;
+    private static final int TAB_FILESET = 3;
 
     private final JTabbedPane tabs = new JTabbedPane();
     private final JLabel projectNameLabel = new JLabel(" ");
     private final DefaultComboBoxModel<String> projectFilterHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> fileFilterHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> openFilterHistory = new DefaultComboBoxModel<>();
+    private final DefaultComboBoxModel<String> fileSetFilterHistory = new DefaultComboBoxModel<>();
     private final JComboBox<String> projectFilterField = new JComboBox<>(projectFilterHistory);
     private final JComboBox<String> fileFilterField = new JComboBox<>(fileFilterHistory);
     private final JComboBox<String> openFilterField = new JComboBox<>(openFilterHistory);
+    private final JComboBox<String> fileSetFilterField = new JComboBox<>(fileSetFilterHistory);
     private final ProjectTableModel projectTableModel = new ProjectTableModel();
     private final JTable projectTable = new JTable(projectTableModel);
+    private final FileSetTableModel fileSetTableModel = new FileSetTableModel();
+    private final JTable fileSetTable = new JTable(fileSetTableModel);
     private final JButton browseProjectBtn = new JButton("フォルダを開く…");
     private final JButton removeProjectBtn = new JButton("削除");
+    private final JButton saveFileSetBtn = new JButton("ファイルセットを保存");
+    private final JButton openFileSetBtn = new JButton("開く");
+    private final JButton renameFileSetBtn = new JButton("名前変更");
+    private final JButton deleteFileSetBtn = new JButton("削除");
     private final JTree tree = new JTree();
     private final JTree openEditorsTree = new JTree() {
         @Override
@@ -124,12 +134,15 @@ public final class FileTreePanel extends JPanel {
     };
     private Consumer<Path> onForgetProject = p -> {
     };
+    private Consumer<List<Path>> onOpenFileSet = files -> {
+    };
 
     public FileTreePanel() {
         super(new BorderLayout());
         configureTree();
         configureOpenEditorsTree();
         configureProjectTable();
+        configureFileSetTable();
         configureProjectNameLabel();
         configureHistoryCombo(
                 projectFilterField,
@@ -151,13 +164,22 @@ public final class FileTreePanel extends JPanel {
                 openFilterField,
                 openFilterHistory,
                 SearchHistory.Kind.EXPLORER_OPEN_FILTER,
-                "開いているファイルをフィルタ…",
+                "OpenFiles をフィルタ…",
                 "プロジェクト名・ファイル名・フォルダで絞り込み。履歴から選択可",
-                "開いているファイルのフィルタ履歴をクリア",
+                "OpenFiles フィルタ履歴をクリア",
                 this::rebuildOpenEditorsTree);
+        configureHistoryCombo(
+                fileSetFilterField,
+                fileSetFilterHistory,
+                SearchHistory.Kind.EXPLORER_FILESET_FILTER,
+                "FileSet をフィルタ…",
+                "ファイルセット名で絞り込み。履歴から選択可",
+                "FileSet フィルタ履歴をクリア",
+                this::refreshFileSets);
         showLastValue(projectFilterField, SearchHistory.Kind.EXPLORER_PROJECT_FILTER);
         showLastValue(fileFilterField, SearchHistory.Kind.EXPLORER_FILE_FILTER);
         showLastValue(openFilterField, SearchHistory.Kind.EXPLORER_OPEN_FILTER);
+        showLastValue(fileSetFilterField, SearchHistory.Kind.EXPLORER_FILESET_FILTER);
 
         JPanel projectActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         projectActions.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
@@ -197,21 +219,60 @@ public final class FileTreePanel extends JPanel {
         openEditorsScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         openEditorsScroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
 
+        saveFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
+        saveFileSetBtn.setFocusable(false);
+        saveFileSetBtn.setToolTipText("表示中の OpenFiles を名前付きファイルセットとして保存");
+        saveFileSetBtn.addActionListener(e -> saveCurrentFileSet());
+        JPanel openActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        openActions.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+        openActions.add(saveFileSetBtn);
+
         JPanel openEditorsTab = new JPanel(new BorderLayout());
         openEditorsTab.add(openFilterRow, BorderLayout.NORTH);
         openEditorsTab.add(openEditorsScroll, BorderLayout.CENTER);
+        openEditorsTab.add(openActions, BorderLayout.SOUTH);
+
+        openFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
+        renameFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
+        deleteFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
+        openFileSetBtn.setFocusable(false);
+        renameFileSetBtn.setFocusable(false);
+        deleteFileSetBtn.setFocusable(false);
+        openFileSetBtn.setToolTipText("選択したファイルセットのファイルを開く");
+        renameFileSetBtn.setToolTipText("選択したファイルセットの名前を変更");
+        deleteFileSetBtn.setToolTipText("選択したファイルセットを削除");
+        openFileSetBtn.addActionListener(e -> openSelectedFileSet());
+        renameFileSetBtn.addActionListener(e -> renameSelectedFileSet());
+        deleteFileSetBtn.addActionListener(e -> deleteSelectedFileSet());
+        JPanel fileSetActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        fileSetActions.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+        fileSetActions.add(openFileSetBtn);
+        fileSetActions.add(renameFileSetBtn);
+        fileSetActions.add(deleteFileSetBtn);
+
+        JPanel fileSetFilterRow = new JPanel(new BorderLayout());
+        fileSetFilterRow.setBorder(BorderFactory.createEmptyBorder(6, 6, 4, 6));
+        fileSetFilterRow.add(fileSetFilterField, BorderLayout.CENTER);
+
+        JPanel fileSetTab = new JPanel(new BorderLayout());
+        fileSetTab.add(fileSetFilterRow, BorderLayout.NORTH);
+        fileSetTab.add(new JScrollPane(fileSetTable), BorderLayout.CENTER);
+        fileSetTab.add(fileSetActions, BorderLayout.SOUTH);
 
         tabs.addTab("プロジェクト", projectTab);
         tabs.addTab("ファイル", fileTab);
-        tabs.addTab("開いているファイル", openEditorsTab);
+        tabs.addTab("OpenFiles", openEditorsTab);
+        tabs.addTab("FileSet", fileSetTab);
 
         add(tabs, BorderLayout.CENTER);
         refreshProjects(null);
         setEmpty();
         rebuildProjectList();
         rebuildOpenEditorsTree();
+        refreshFileSets();
         tabs.setSelectedIndex(TAB_PROJECTS);
         updateRemoveProjectEnabled();
+        updateFileSetActionsEnabled();
     }
 
     private void configureProjectNameLabel() {
@@ -413,6 +474,60 @@ public final class FileTreePanel extends JPanel {
         });
     }
 
+    private void configureFileSetTable() {
+        fileSetTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        fileSetTable.setRowHeight(22);
+        fileSetTable.setFillsViewportHeight(true);
+        fileSetTable.setAutoCreateRowSorter(true);
+        fileSetTable.getTableHeader().setReorderingAllowed(false);
+        fileSetTable.setShowGrid(false);
+        fileSetTable.setIntercellSpacing(new java.awt.Dimension(0, 0));
+        fileSetTable.getColumnModel().getColumn(0).setPreferredWidth(180);
+        fileSetTable.getColumnModel().getColumn(1).setPreferredWidth(80);
+        fileSetTable.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                updateFileSetActionsEnabled();
+            }
+        });
+        fileSetTable.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1 && e.getClickCount() == 2) {
+                    int viewRow = fileSetTable.rowAtPoint(e.getPoint());
+                    if (viewRow >= 0) {
+                        fileSetTable.getSelectionModel().setSelectionInterval(viewRow, viewRow);
+                        openSelectedFileSet();
+                    }
+                }
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                maybeShowFileSetPopup(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                maybeShowFileSetPopup(e);
+            }
+        });
+        fileSetTable.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                if (e.getKeyCode() == KeyEvent.VK_ENTER) {
+                    openSelectedFileSet();
+                    e.consume();
+                } else if (e.getKeyCode() == KeyEvent.VK_DELETE) {
+                    deleteSelectedFileSet();
+                    e.consume();
+                } else if (e.getKeyCode() == KeyEvent.VK_F2) {
+                    renameSelectedFileSet();
+                    e.consume();
+                }
+            }
+        });
+    }
+
     private void configureTree() {
         tree.setRootVisible(true);
         tree.setShowsRootHandles(true);
@@ -576,6 +691,24 @@ public final class FileTreePanel extends JPanel {
             openEditorFiles = List.copyOf(normalized);
         }
         rebuildOpenEditorsTree();
+        saveFileSetBtn.setEnabled(!openEditorFiles.isEmpty());
+    }
+
+    public void refreshFileSets() {
+        FileSetEntry previous = selectedFileSetEntry();
+        String filter = comboText(fileSetFilterField).toLowerCase(Locale.ROOT);
+        List<FileSetEntry> entries = new ArrayList<>();
+        for (FileSetStore.FileSet set : FileSetStore.all()) {
+            if (!filter.isEmpty() && !set.name().toLowerCase(Locale.ROOT).contains(filter)) {
+                continue;
+            }
+            entries.add(new FileSetEntry(set.name(), set.files().size(), set.existingCount()));
+        }
+        fileSetTableModel.setEntries(entries);
+        if (previous != null) {
+            selectFileSetName(previous.name());
+        }
+        updateFileSetActionsEnabled();
     }
 
     private void rebuildOpenEditorsTree() {
@@ -900,6 +1033,197 @@ public final class FileTreePanel extends JPanel {
         return projectTableModel.entryAt(modelRow);
     }
 
+    private void saveCurrentFileSet() {
+        if (openEditorFiles.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "保存できるファイルがありません。",
+                    "ファイルセットを保存",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Object input = JOptionPane.showInputDialog(
+                this,
+                "ファイルセット名:",
+                "ファイルセットを保存",
+                JOptionPane.PLAIN_MESSAGE,
+                null,
+                null,
+                "");
+        if (input == null) {
+            return;
+        }
+        String name = input.toString().trim();
+        if (name.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "名前を入力してください。",
+                    "ファイルセットを保存",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (FileSetStore.exists(name)) {
+            int answer = JOptionPane.showConfirmDialog(
+                    this,
+                    "同名のファイルセットがあります。上書きしますか？\n" + name,
+                    "ファイルセットを保存",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.QUESTION_MESSAGE);
+            if (answer != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+        if (!FileSetStore.save(name, openEditorFiles)) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "保存に失敗しました。",
+                    "ファイルセットを保存",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        refreshFileSets();
+        selectFileSetName(name);
+        tabs.setSelectedIndex(TAB_FILESET);
+    }
+
+    private void openSelectedFileSet() {
+        FileSetEntry entry = selectedFileSetEntry();
+        if (entry == null) {
+            return;
+        }
+        FileSetStore.FileSet set = FileSetStore.get(entry.name());
+        if (set == null) {
+            refreshFileSets();
+            return;
+        }
+        List<Path> existing = new ArrayList<>();
+        for (Path file : set.files()) {
+            if (Files.isRegularFile(file)) {
+                existing.add(file);
+            }
+        }
+        if (existing.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "存在するファイルがありません。\n" + entry.name(),
+                    "FileSet",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        onOpenFileSet.accept(existing);
+    }
+
+    private void renameSelectedFileSet() {
+        FileSetEntry entry = selectedFileSetEntry();
+        if (entry == null) {
+            return;
+        }
+        Object input = JOptionPane.showInputDialog(
+                this,
+                "ファイルセット名:",
+                "名前変更",
+                JOptionPane.PLAIN_MESSAGE,
+                null,
+                null,
+                entry.name());
+        if (input == null) {
+            return;
+        }
+        String next = input.toString().trim();
+        if (next.isEmpty()) {
+            return;
+        }
+        if (!FileSetStore.rename(entry.name(), next)) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "同じ名前のファイルセットが既にあります。",
+                    "名前変更",
+                    JOptionPane.WARNING_MESSAGE);
+            refreshFileSets();
+            selectFileSetName(entry.name());
+            return;
+        }
+        refreshFileSets();
+        selectFileSetName(next);
+    }
+
+    private void deleteSelectedFileSet() {
+        FileSetEntry entry = selectedFileSetEntry();
+        if (entry == null) {
+            return;
+        }
+        int answer = JOptionPane.showConfirmDialog(
+                this,
+                "ファイルセットを削除しますか？\n" + entry.name(),
+                "FileSet を削除",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
+        if (answer != JOptionPane.YES_OPTION) {
+            return;
+        }
+        FileSetStore.delete(entry.name());
+        refreshFileSets();
+    }
+
+    private void maybeShowFileSetPopup(MouseEvent e) {
+        if (!e.isPopupTrigger()) {
+            return;
+        }
+        int viewRow = fileSetTable.rowAtPoint(e.getPoint());
+        if (viewRow >= 0) {
+            fileSetTable.getSelectionModel().setSelectionInterval(viewRow, viewRow);
+        }
+        FileSetEntry selected = selectedFileSetEntry();
+        if (selected == null) {
+            return;
+        }
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem open = new JMenuItem("開く");
+        open.addActionListener(ev -> openSelectedFileSet());
+        menu.add(open);
+        JMenuItem rename = new JMenuItem("名前を変更");
+        rename.addActionListener(ev -> renameSelectedFileSet());
+        menu.add(rename);
+        JMenuItem remove = new JMenuItem("削除");
+        remove.addActionListener(ev -> deleteSelectedFileSet());
+        menu.add(remove);
+        menu.show(fileSetTable, e.getX(), e.getY());
+    }
+
+    private void updateFileSetActionsEnabled() {
+        boolean selected = selectedFileSetEntry() != null;
+        openFileSetBtn.setEnabled(selected);
+        renameFileSetBtn.setEnabled(selected);
+        deleteFileSetBtn.setEnabled(selected);
+    }
+
+    private FileSetEntry selectedFileSetEntry() {
+        int viewRow = fileSetTable.getSelectedRow();
+        if (viewRow < 0) {
+            return null;
+        }
+        int modelRow = fileSetTable.convertRowIndexToModel(viewRow);
+        return fileSetTableModel.entryAt(modelRow);
+    }
+
+    private void selectFileSetName(String name) {
+        if (name == null) {
+            fileSetTable.clearSelection();
+            return;
+        }
+        for (int i = 0; i < fileSetTableModel.getRowCount(); i++) {
+            FileSetEntry entry = fileSetTableModel.entryAt(i);
+            if (entry != null && name.equals(entry.name())) {
+                int viewRow = fileSetTable.convertRowIndexToView(i);
+                if (viewRow >= 0) {
+                    fileSetTable.getSelectionModel().setSelectionInterval(viewRow, viewRow);
+                    fileSetTable.scrollRectToVisible(fileSetTable.getCellRect(viewRow, 0, true));
+                }
+                return;
+            }
+        }
+    }
+
     private void showContextMenu(int x, int y, Path selected) {
         JPopupMenu menu = new JPopupMenu();
         boolean isFile = Files.isRegularFile(selected);
@@ -1051,6 +1375,11 @@ public final class FileTreePanel extends JPanel {
 
     public void setOnForgetProject(Consumer<Path> onForgetProject) {
         this.onForgetProject = onForgetProject != null ? onForgetProject : p -> {
+        };
+    }
+
+    public void setOnOpenFileSet(Consumer<List<Path>> onOpenFileSet) {
+        this.onOpenFileSet = onOpenFileSet != null ? onOpenFileSet : files -> {
         };
     }
 
@@ -1432,6 +1761,13 @@ public final class FileTreePanel extends JPanel {
         }
     }
 
+    private record FileSetEntry(String name, int fileCount, int existingCount) {
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
     private final class ProjectTableModel extends AbstractTableModel {
         private final List<ProjectEntry> entries = new ArrayList<>();
         private final String[] columns = {"プロジェクト名", "フォルダパス"};
@@ -1481,6 +1817,64 @@ public final class FileTreePanel extends JPanel {
                 return "";
             }
             return columnIndex == 0 ? entry.label() : entry.path().toString();
+        }
+    }
+
+    private final class FileSetTableModel extends AbstractTableModel {
+        private final List<FileSetEntry> entries = new ArrayList<>();
+        private final String[] columns = {"名前", "ファイル数"};
+
+        void setEntries(List<FileSetEntry> next) {
+            entries.clear();
+            entries.addAll(next);
+            fireTableDataChanged();
+        }
+
+        FileSetEntry entryAt(int row) {
+            if (row < 0 || row >= entries.size()) {
+                return null;
+            }
+            return entries.get(row);
+        }
+
+        @Override
+        public int getRowCount() {
+            return entries.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return columns.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return columns[column];
+        }
+
+        @Override
+        public Class<?> getColumnClass(int columnIndex) {
+            return String.class;
+        }
+
+        @Override
+        public boolean isCellEditable(int rowIndex, int columnIndex) {
+            return false;
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            FileSetEntry entry = entryAt(rowIndex);
+            if (entry == null) {
+                return "";
+            }
+            if (columnIndex == 0) {
+                return entry.name();
+            }
+            if (entry.existingCount() == entry.fileCount()) {
+                return Integer.toString(entry.fileCount());
+            }
+            return entry.existingCount() + "/" + entry.fileCount();
         }
     }
 }

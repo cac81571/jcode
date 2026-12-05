@@ -22,6 +22,7 @@ public final class SearchHistory {
         EXPLORER_PROJECT_FILTER("explorer.project.filter"),
         EXPLORER_FILE_FILTER("explorer.file.filter"),
         EXPLORER_OPEN_FILTER("explorer.open.filter"),
+        EXPLORER_FILESET_FILTER("explorer.fileset.filter"),
         EXPLORER_FILE_PROJECT("explorer.file.project"),
         QUICK_OPEN_PROJECT("quickopen.project"),
         SEARCH_PROJECT("search.project");

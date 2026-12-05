@@ -89,6 +89,7 @@ public final class RecentItems {
         PREFS.remove(KEY_LAST_FOLDER);
         ProjectCatalog.clearNames();
         OpenEditorsSession.clear();
+        FileSetStore.clear();
     }
 
     private static List<String> prepend(List<String> current, String next) {
