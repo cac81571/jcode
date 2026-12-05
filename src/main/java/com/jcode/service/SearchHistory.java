@@ -17,6 +17,7 @@ public final class SearchHistory {
         INCLUDE_DIR("search.include.dir"),
         EXCLUDE_FILE("search.exclude.file"),
         EXCLUDE_DIR("search.exclude.dir"),
+        QUICK_OPEN_FILENAME("quickopen.filename"),
         QUICK_OPEN_FOLDER("quickopen.folder"),
         QUICK_OPEN_EXTENSION("quickopen.extension");
 

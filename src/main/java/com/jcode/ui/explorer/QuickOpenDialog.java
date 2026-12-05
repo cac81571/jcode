@@ -18,7 +18,6 @@ import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
-import javax.swing.JTextField;
 import javax.swing.text.JTextComponent;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
@@ -47,9 +46,10 @@ public final class QuickOpenDialog extends JDialog {
 
     private static final int RESULT_LIMIT = 80;
 
-    private final JTextField queryField = new JTextField();
+    private final DefaultComboBoxModel<String> queryHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> folderHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> extensionHistory = new DefaultComboBoxModel<>();
+    private final JComboBox<String> queryField = new JComboBox<>(queryHistory);
     private final JComboBox<String> folderField = new JComboBox<>(folderHistory);
     private final JComboBox<String> extensionField = new JComboBox<>(extensionHistory);
     private final DefaultListModel<WorkspaceFiles.Hit> model = new DefaultListModel<>();
@@ -71,8 +71,14 @@ public final class QuickOpenDialog extends JDialog {
         setLocationRelativeTo(owner);
         setMinimumSize(new Dimension(420, 280));
 
-        queryField.putClientProperty("JTextField.placeholderText", "ファイル名の一部を入力…");
-        queryField.setFont(UiFonts.ui(14f));
+        configureHistoryCombo(
+                queryField,
+                queryHistory,
+                SearchHistory.Kind.QUICK_OPEN_FILENAME,
+                "ファイル名の一部を入力…",
+                "ファイル名・パスの一部。履歴から選択可",
+                "ファイル名履歴をクリア");
+        editorOf(queryField).setFont(UiFonts.ui(14f));
         configureHistoryCombo(
                 folderField,
                 folderHistory,
@@ -87,6 +93,7 @@ public final class QuickOpenDialog extends JDialog {
                 "例: java, xml",
                 "拡張子。カンマ区切りで複数（ドットは不要）。履歴から選択可",
                 "拡張子履歴をクリア");
+        showLastValue(queryField, SearchHistory.Kind.QUICK_OPEN_FILENAME);
         showLastValue(folderField, SearchHistory.Kind.QUICK_OPEN_FOLDER);
         showLastValue(extensionField, SearchHistory.Kind.QUICK_OPEN_EXTENSION);
         extensionField.setPreferredSize(new Dimension(180, extensionField.getPreferredSize().height));
@@ -117,7 +124,7 @@ public final class QuickOpenDialog extends JDialog {
         setContentPane(root);
 
         bindKeys();
-        watchText(queryField);
+        watchText(editorOf(queryField));
         watchText(editorOf(folderField));
         watchText(editorOf(extensionField));
         list.addMouseListener(new MouseAdapter() {
@@ -133,11 +140,12 @@ public final class QuickOpenDialog extends JDialog {
         addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
             public void windowOpened(java.awt.event.WindowEvent e) {
-                queryField.requestFocusInWindow();
+                editorOf(queryField).requestFocusInWindow();
             }
 
             @Override
             public void windowClosed(java.awt.event.WindowEvent e) {
+                SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_FILENAME, comboText(queryField));
                 SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_FOLDER, comboText(folderField));
                 SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_EXTENSION, comboText(extensionField));
             }
@@ -169,7 +177,7 @@ public final class QuickOpenDialog extends JDialog {
                     return;
                 }
                 int idx = list.getSelectedIndex();
-                if (folderField.isPopupVisible() || extensionField.isPopupVisible()) {
+                if (queryField.isPopupVisible() || folderField.isPopupVisible() || extensionField.isPopupVisible()) {
                     return;
                 }
                 switch (e.getKeyCode()) {
@@ -218,6 +226,7 @@ public final class QuickOpenDialog extends JDialog {
         JMenuItem clear = new JMenuItem(clearLabel);
         clear.addActionListener(e -> {
             SearchHistory.clear(kind);
+            combo.getEditor().setItem("");
             reloadHistory(combo, model, kind);
             status.setText(clearLabel.replace("をクリア", "をクリアしました"));
         });
@@ -298,7 +307,7 @@ public final class QuickOpenDialog extends JDialog {
 
     private void scheduleFilter() {
         int seq = ++filterSeq;
-        String query = queryField.getText();
+        String query = comboText(queryField);
         String folders = comboText(folderField);
         String extensions = comboText(extensionField);
         SwingUtilities.invokeLater(() -> {
