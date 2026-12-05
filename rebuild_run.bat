@@ -1,5 +1,5 @@
 @echo off
-rem ファイル横断検索を速くするには、PATH 上の ripgrep（rg）か、メニュー「ripgrep のパスを設定…」が必要です。
+rem For faster workspace search, put ripgrep (rg) on PATH or use File → Configure ripgrep Path…
 chcp 65001 > nul
 setlocal
 cd /d "%~dp0"
@@ -8,24 +8,24 @@ set "JAR=target\jcode-0.1.0-SNAPSHOT.jar"
 
 where java >nul 2>&1
 if errorlevel 1 (
-  echo Java が見つかりません。JDK 21 を PATH に追加してください。
+  echo Java not found. Add JDK 21 to PATH.
   exit /b 1
 )
 
 if exist "%JAR%" (
   del "%JAR%"
-  echo 古い JAR を削除しました。 "%JAR%"
+  echo Removed old JAR: "%JAR%"
 )
 
 where mvn >nul 2>&1
 if errorlevel 1 (
-  echo Maven を PATH に追加してください。
+  echo Add Maven to PATH.
   exit /b 1
 )
-echo ビルド中…
+echo Building…
 call mvn -q -DskipTests package
 if errorlevel 1 (
-  echo ビルドに失敗しました。
+  echo Build failed.
   exit /b 1
 )
 

@@ -137,9 +137,9 @@ public final class GitPanel extends JPanel {
         JButton commit = new JButton("Commit");
 
         refresh.addActionListener(e -> refresh());
-        switchBranch.setToolTipText("ブランチを切り替え");
-        newBranch.setToolTipText("現在の HEAD からブランチを作成して切り替え");
-        deleteBranch.setToolTipText("ローカルブランチを削除（現在のブランチ以外）");
+        switchBranch.setToolTipText("Switch branch");
+        newBranch.setToolTipText("Create a branch from current HEAD and switch to it");
+        deleteBranch.setToolTipText("Delete a local branch (other than the current branch)");
         switchBranch.addActionListener(e -> showSwitchBranchMenu(switchBranch));
         newBranch.addActionListener(e -> createBranch());
         deleteBranch.addActionListener(e -> deleteBranch());
@@ -147,7 +147,7 @@ public final class GitPanel extends JPanel {
         unstage.addActionListener(e -> unstageSelected());
         discard.addActionListener(e -> discardSelected());
         commit.addActionListener(e -> commit());
-        initButton.setToolTipText("このフォルダを Git リポジトリとして初期化");
+        initButton.setToolTipText("Initialize this folder as a Git repository");
         updateInitButton();
 
         JPanel branchRowBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
@@ -288,8 +288,8 @@ public final class GitPanel extends JPanel {
         boolean hasRepo = git != null && git.isRepository();
         initButton.setEnabled(!hasRepo);
         initButton.setToolTipText(hasRepo
-                ? "すでに Git 管理されています"
-                : "このフォルダを Git リポジトリとして初期化");
+                ? "Already under Git"
+                : "Initialize this folder as a Git repository");
     }
 
     public void refresh() {
@@ -350,7 +350,7 @@ public final class GitPanel extends JPanel {
     private void stageSelected() {
         List<GitChange> selected = changesList.getSelectedValuesList();
         if (git == null || selected.isEmpty()) {
-            statusLabel.setText("CHANGES からファイルを選択してください");
+            statusLabel.setText("Select file(s) from CHANGES");
             return;
         }
         try {
@@ -367,7 +367,7 @@ public final class GitPanel extends JPanel {
     private void unstageSelected() {
         List<GitChange> selected = stagedList.getSelectedValuesList();
         if (git == null || selected.isEmpty()) {
-            statusLabel.setText("STAGED からファイルを選択してください");
+            statusLabel.setText("Select file(s) from STAGED");
             return;
         }
         try {
@@ -384,12 +384,12 @@ public final class GitPanel extends JPanel {
     private void discardSelected() {
         List<GitChange> selected = changesList.getSelectedValuesList();
         if (git == null || selected.isEmpty()) {
-            statusLabel.setText("CHANGES からファイルを選択してください");
+            statusLabel.setText("Select file(s) from CHANGES");
             return;
         }
         String message = selected.size() == 1
-                ? selected.getFirst().path() + "\nの変更を破棄しますか？\n（元に戻せません）"
-                : selected.size() + " 件の変更を破棄しますか？\n（元に戻せません）";
+                ? selected.getFirst().path() + "\nDiscard these changes?\n(This cannot be undone)"
+                : selected.size() + " change(s) — discard?\n(This cannot be undone)";
         int choice = JOptionPane.showConfirmDialog(
                 this,
                 message,
@@ -434,14 +434,14 @@ public final class GitPanel extends JPanel {
 
     private void showSwitchBranchMenu(Component invoker) {
         if (git == null) {
-            statusLabel.setText("リポジトリがありません");
+            statusLabel.setText("No repository");
             return;
         }
         try {
             String current = git.currentBranch();
             List<String> branches = git.listBranches();
             if (branches.isEmpty()) {
-                statusLabel.setText("ブランチがありません");
+                statusLabel.setText("No branches");
                 return;
             }
             JPopupMenu menu = new JPopupMenu();
@@ -466,7 +466,7 @@ public final class GitPanel extends JPanel {
             git.checkoutBranch(branch);
             refresh();
             onRepositoryReset.run();
-            statusLabel.setText("切替: " + branch);
+            statusLabel.setText("Switched: " + branch);
         } catch (Exception ex) {
             showError(ex);
         }
@@ -474,13 +474,13 @@ public final class GitPanel extends JPanel {
 
     private void createBranch() {
         if (git == null) {
-            statusLabel.setText("リポジトリがありません");
+            statusLabel.setText("No repository");
             return;
         }
         String name = JOptionPane.showInputDialog(
                 this,
-                "新しいブランチ名（作成して切り替えます）:",
-                "新規ブランチ",
+                "New branch name (create and switch):",
+                "New Branch",
                 JOptionPane.PLAIN_MESSAGE
         );
         if (name == null) {
@@ -494,7 +494,7 @@ public final class GitPanel extends JPanel {
             git.createAndCheckoutBranch(name);
             refresh();
             onRepositoryReset.run();
-            statusLabel.setText("作成して切替: " + name);
+            statusLabel.setText("Created and switched: " + name);
         } catch (Exception ex) {
             showError(ex);
         }
@@ -502,7 +502,7 @@ public final class GitPanel extends JPanel {
 
     private void deleteBranch() {
         if (git == null) {
-            statusLabel.setText("リポジトリがありません");
+            statusLabel.setText("No repository");
             return;
         }
         try {
@@ -512,14 +512,14 @@ public final class GitPanel extends JPanel {
                     .toList();
             if (candidates.isEmpty()) {
                 JOptionPane.showMessageDialog(this,
-                        "削除できるブランチがありません。\n（現在のブランチ以外が必要です）",
-                        "ブランチ削除", JOptionPane.INFORMATION_MESSAGE);
+                        "No branches can be deleted.\n(Need a branch other than the current one)",
+                        "Delete Branch", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             Object selected = JOptionPane.showInputDialog(
                     this,
-                    "削除するブランチを選択:",
-                    "ブランチ削除",
+                    "Select a branch to delete:",
+                    "Delete Branch",
                     JOptionPane.QUESTION_MESSAGE,
                     null,
                     candidates.toArray(),
@@ -531,8 +531,8 @@ public final class GitPanel extends JPanel {
             String branch = selected.toString();
             int confirm = JOptionPane.showConfirmDialog(
                     this,
-                    "ブランチ「" + branch + "」を削除しますか？",
-                    "ブランチ削除",
+                    "Delete branch \"" + branch + "\"?",
+                    "Delete Branch",
                     JOptionPane.OK_CANCEL_OPTION,
                     JOptionPane.WARNING_MESSAGE
             );
@@ -544,9 +544,9 @@ public final class GitPanel extends JPanel {
             } catch (Exception notMerged) {
                 int force = JOptionPane.showConfirmDialog(
                         this,
-                        "通常削除できませんでした:\n" + notMerged.getMessage()
-                                + "\n\n強制削除しますか？（未マージのコミットが失われる可能性があります）",
-                        "強制削除",
+                        "Could not delete normally:\n" + notMerged.getMessage()
+                                + "\n\nForce delete? (Unmerged commits may be lost)",
+                        "Force Delete",
                         JOptionPane.YES_NO_OPTION,
                         JOptionPane.WARNING_MESSAGE
                 );
@@ -556,7 +556,7 @@ public final class GitPanel extends JPanel {
                 git.deleteBranch(branch, true);
             }
             refresh();
-            statusLabel.setText("削除: " + branch);
+            statusLabel.setText("Deleted: " + branch);
         } catch (Exception ex) {
             showError(ex);
         }
@@ -611,7 +611,7 @@ public final class GitPanel extends JPanel {
     }
 
     private void installOpenOnDoubleClick(JList<GitChange> list) {
-        list.setToolTipText("クリックで差分を表示、ダブルクリックでファイルを開く");
+        list.setToolTipText("Click to show diff, double-click to open file");
         list.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -651,14 +651,14 @@ public final class GitPanel extends JPanel {
                     list.setSelectedIndex(index);
                 }
                 JPopupMenu menu = new JPopupMenu();
-                JMenuItem selected = new JMenuItem("選択ファイルのパッチを作成…");
+                JMenuItem selected = new JMenuItem("Create patch for selected file(s)…");
                 JMenuItem all = new JMenuItem(staged
-                        ? "ステージ済み全体のパッチを作成…"
-                        : "作業ツリー全体のパッチを作成…");
+                        ? "Create patch for all staged…"
+                        : "Create patch for entire worktree…");
                 selected.addActionListener(ev -> {
                     List<String> paths = selectedPaths(list);
                     if (paths.isEmpty()) {
-                        statusLabel.setText("ファイルを選択してください");
+                        statusLabel.setText("Select a file");
                         return;
                     }
                     createBinaryPatch(staged, paths, defaultPatchName(staged ? "staged" : "worktree"));
@@ -689,7 +689,7 @@ public final class GitPanel extends JPanel {
 
     public void createBinaryPatchForCommit(String commitId, String shortId) {
         if (git == null) {
-            statusLabel.setText("リポジトリがありません");
+            statusLabel.setText("No repository");
             return;
         }
         String suggest = "commit-" + (shortId == null || shortId.isBlank()
@@ -699,13 +699,13 @@ public final class GitPanel extends JPanel {
         if (out == null) {
             return;
         }
-        statusLabel.setText("パッチ作成中…");
+        statusLabel.setText("Creating patch…");
         new SwingWorker<Path, Void>() {
             @Override
             protected Path doInBackground() throws Exception {
                 byte[] bytes = git.createBinaryPatchForCommit(commitId);
                 if (bytes.length == 0) {
-                    throw new IllegalStateException("差分が空です");
+                    throw new IllegalStateException("Diff is empty");
                 }
                 Files.write(out, bytes);
                 return out;
@@ -715,12 +715,12 @@ public final class GitPanel extends JPanel {
             protected void done() {
                 try {
                     Path saved = get();
-                    statusLabel.setText("パッチ作成: " + saved.getFileName());
+                    statusLabel.setText("Patch created: " + saved.getFileName());
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    statusLabel.setText("パッチ作成失敗");
+                    statusLabel.setText("Patch creation failed");
                     JOptionPane.showMessageDialog(GitPanel.this, cause.getMessage(),
-                            "パッチ作成", JOptionPane.ERROR_MESSAGE);
+                            "Create Patch", JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();
@@ -734,27 +734,27 @@ public final class GitPanel extends JPanel {
     /** Save {@code git diff --binary <from>..<to>} after choosing a file (no ref dialog). */
     public void createBinaryPatchRangeDirect(String fromRef, String toRef, String suggestName) {
         if (git == null) {
-            statusLabel.setText("リポジトリがありません");
+            statusLabel.setText("No repository");
             return;
         }
         String from = fromRef == null ? "" : fromRef.trim();
         String to = toRef == null ? "" : toRef.trim();
         if (from.isEmpty() || to.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "開始と終了を両方指定してください。",
-                    "パッチ作成", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Specify both start and end.",
+                    "Create Patch", JOptionPane.WARNING_MESSAGE);
             return;
         }
         Path out = choosePatchFile(suggestName != null ? suggestName : defaultPatchName("range"));
         if (out == null) {
             return;
         }
-        statusLabel.setText("パッチ作成中…");
+        statusLabel.setText("Creating patch…");
         new SwingWorker<Path, Void>() {
             @Override
             protected Path doInBackground() throws Exception {
                 byte[] bytes = git.createBinaryPatchRange(from, to);
                 if (bytes.length == 0) {
-                    throw new IllegalStateException("差分が空です");
+                    throw new IllegalStateException("Diff is empty");
                 }
                 Files.write(out, bytes);
                 return out;
@@ -764,13 +764,13 @@ public final class GitPanel extends JPanel {
             protected void done() {
                 try {
                     Path saved = get();
-                    statusLabel.setText("パッチ作成: " + saved.getFileName()
+                    statusLabel.setText("Patch created: " + saved.getFileName()
                             + " (" + from + ".." + to + ")");
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    statusLabel.setText("パッチ作成失敗");
+                    statusLabel.setText("Patch creation failed");
                     JOptionPane.showMessageDialog(GitPanel.this, cause.getMessage(),
-                            "パッチ作成", JOptionPane.ERROR_MESSAGE);
+                            "Create Patch", JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();
@@ -778,18 +778,18 @@ public final class GitPanel extends JPanel {
 
     public void createBinaryPatchRange(String defaultFrom, String defaultTo) {
         if (git == null) {
-            statusLabel.setText("リポジトリがありません");
+            statusLabel.setText("No repository");
             return;
         }
         JTextField fromField = new JTextField(defaultFrom == null ? "" : defaultFrom, 28);
         JTextField toField = new JTextField(defaultTo == null ? "" : defaultTo, 28);
-        fromField.putClientProperty("JTextField.placeholderText", "例: abc1234, main, HEAD~5");
-        toField.putClientProperty("JTextField.placeholderText", "例: HEAD, def5678");
+        fromField.putClientProperty("JTextField.placeholderText", "e.g. abc1234, main, HEAD~5");
+        toField.putClientProperty("JTextField.placeholderText", "e.g. HEAD, def5678");
 
         JPanel form = new JPanel(new BorderLayout(8, 8));
         JPanel labels = new JPanel(new BorderLayout(0, 8));
-        JLabel fromLabel = new JLabel("開始 (from)");
-        JLabel toLabel = new JLabel("終了 (to)");
+        JLabel fromLabel = new JLabel("Start (from)");
+        JLabel toLabel = new JLabel("End (to)");
         fromLabel.setHorizontalAlignment(SwingConstants.LEFT);
         toLabel.setHorizontalAlignment(SwingConstants.LEFT);
         labels.add(fromLabel, BorderLayout.NORTH);
@@ -799,12 +799,12 @@ public final class GitPanel extends JPanel {
         fields.add(toField, BorderLayout.SOUTH);
         form.add(labels, BorderLayout.WEST);
         form.add(fields, BorderLayout.CENTER);
-        form.add(new JLabel("git diff --binary <開始>..<終了>"), BorderLayout.SOUTH);
+        form.add(new JLabel("git diff --binary <from>..<to>"), BorderLayout.SOUTH);
 
         int ok = JOptionPane.showConfirmDialog(
                 this,
                 form,
-                "コミット範囲のパッチ作成",
+                "Create Patch for Commit Range",
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE
         );
@@ -814,8 +814,8 @@ public final class GitPanel extends JPanel {
         String from = fromField.getText().trim();
         String to = toField.getText().trim();
         if (from.isEmpty() || to.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "開始と終了を両方指定してください。",
-                    "パッチ作成", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Specify both start and end.",
+                    "Create Patch", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
@@ -831,13 +831,13 @@ public final class GitPanel extends JPanel {
         if (out == null) {
             return;
         }
-        statusLabel.setText("パッチ作成中…");
+        statusLabel.setText("Creating patch…");
         new SwingWorker<Path, Void>() {
             @Override
             protected Path doInBackground() throws Exception {
                 byte[] bytes = git.createBinaryPatchRange(from, to);
                 if (bytes.length == 0) {
-                    throw new IllegalStateException("差分が空です");
+                    throw new IllegalStateException("Diff is empty");
                 }
                 Files.write(out, bytes);
                 return out;
@@ -847,13 +847,13 @@ public final class GitPanel extends JPanel {
             protected void done() {
                 try {
                     Path saved = get();
-                    statusLabel.setText("パッチ作成: " + saved.getFileName()
+                    statusLabel.setText("Patch created: " + saved.getFileName()
                             + " (" + from + ".." + to + ")");
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    statusLabel.setText("パッチ作成失敗");
+                    statusLabel.setText("Patch creation failed");
                     JOptionPane.showMessageDialog(GitPanel.this, cause.getMessage(),
-                            "パッチ作成", JOptionPane.ERROR_MESSAGE);
+                            "Create Patch", JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();
@@ -861,14 +861,14 @@ public final class GitPanel extends JPanel {
 
     private void createBinaryPatch(boolean staged, List<String> paths, String suggestName) {
         if (git == null) {
-            statusLabel.setText("リポジトリがありません");
+            statusLabel.setText("No repository");
             return;
         }
         Path out = choosePatchFile(suggestName);
         if (out == null) {
             return;
         }
-        statusLabel.setText("パッチ作成中…");
+        statusLabel.setText("Creating patch…");
         List<String> pathCopy = List.copyOf(paths);
         new SwingWorker<Path, Void>() {
             @Override
@@ -877,7 +877,7 @@ public final class GitPanel extends JPanel {
                         ? git.createBinaryPatchStaged(pathCopy)
                         : git.createBinaryPatchWorktree(pathCopy);
                 if (bytes.length == 0) {
-                    throw new IllegalStateException("差分が空です");
+                    throw new IllegalStateException("Diff is empty");
                 }
                 Files.write(out, bytes);
                 return out;
@@ -887,12 +887,12 @@ public final class GitPanel extends JPanel {
             protected void done() {
                 try {
                     Path saved = get();
-                    statusLabel.setText("パッチ作成: " + saved.getFileName());
+                    statusLabel.setText("Patch created: " + saved.getFileName());
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    statusLabel.setText("パッチ作成失敗");
+                    statusLabel.setText("Patch creation failed");
                     JOptionPane.showMessageDialog(GitPanel.this, cause.getMessage(),
-                            "パッチ作成", JOptionPane.ERROR_MESSAGE);
+                            "Create Patch", JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();
@@ -904,7 +904,7 @@ public final class GitPanel extends JPanel {
             chooser.setCurrentDirectory(git.workspaceRoot().toFile());
         }
         chooser.setSelectedFile(new java.io.File(suggestName));
-        chooser.setDialogTitle("パッチファイルの保存");
+        chooser.setDialogTitle("Save Patch File");
         chooser.setFileFilter(new FileNameExtensionFilter("Patch (*.patch, *.diff)", "patch", "diff"));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
             return null;
@@ -917,8 +917,8 @@ public final class GitPanel extends JPanel {
         if (Files.exists(out)) {
             int overwrite = JOptionPane.showConfirmDialog(
                     this,
-                    out.getFileName() + " は既に存在します。上書きしますか？",
-                    "パッチ作成",
+                    out.getFileName() + " already exists. Overwrite?",
+                    "Create Patch",
                     JOptionPane.YES_NO_OPTION,
                     JOptionPane.WARNING_MESSAGE
             );
@@ -951,7 +951,7 @@ public final class GitPanel extends JPanel {
         GitService service = git;
         String path = change.path();
         boolean wantStaged = staged;
-        statusLabel.setText("Diff 読込中… " + path);
+        statusLabel.setText("Loading Diff… " + path);
         new SwingWorker<DiffTexts, Void>() {
             @Override
             protected DiffTexts doInBackground() throws Exception {

@@ -107,11 +107,11 @@ public final class WorkspaceSearch {
                 if (token.isCancelled()) {
                     return Outcome.cancelled(Engine.RIPGREP);
                 }
-                Outcome fallback = runJava(request, token, batch, "Java・ripgrep 起動失敗");
+                Outcome fallback = runJava(request, token, batch, "Java · ripgrep failed to start");
                 return fallback;
             }
         }
-        return runJava(request, token, batch, "Java・ripgrep なし");
+        return runJava(request, token, batch, "Java · no ripgrep");
     }
 
     private static Outcome runJava(

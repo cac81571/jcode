@@ -1,63 +1,63 @@
 # jcode
 
-Java / Maven / Swing / FlatLaf / JGit で動く、VSCode 風の簡易 IDE です。
+A lightweight VS Code–style IDE built with Java / Maven / Swing / FlatLaf / JGit.
 
-フォーカスは次の3つです。
+Focus areas:
 
-- フォルダを開いてコードを編集する
-- 検索・置換（ファイル内 / ワークスペース）
-- Git（status / stage / unstage / commit / diff）
+- Open a folder and edit code
+- Find / replace (in file / workspace)
+- Git (status / stage / unstage / commit / diff)
 
-> EGit は Eclipse 向けプラグインです。スタンドアロンアプリでは EGit と同じエンジンの **JGit** を使います。
+> EGit is an Eclipse plugin. This standalone app uses **JGit**, the same engine EGit is built on.
 
-## 必要環境
+## Requirements
 
 - JDK 21+
 - Maven 3.9+
 
-## 起動
+## Run
 
 ```bash
 mvn -q compile exec:java
 ```
 
-フォルダを指定して起動:
+Start with a folder:
 
 ```bash
 mvn -q compile exec:java -Dexec.args="C:/path/to/project"
 ```
 
-fat jar:
+Fat jar:
 
 ```bash
 mvn -q package
 java -jar target/jcode-0.1.0-SNAPSHOT.jar
 ```
 
-Windows では `run.bat` からも起動できます（jar が無ければ Maven で package してから起動します）。
+On Windows you can also use `run.bat` (it packages with Maven first if the jar is missing).
 
-## ファイル横断検索（ripgrep）
+## Workspace search (ripgrep)
 
-ワークスペース検索は [ripgrep](https://github.com/BurntSushi/ripgrep) があれば外部プロセスとして使い、JSON を読みながら結果を逐次表示します。**ripgrep は同梱しません。** 見つからないときは従来の Java 実装に戻り、検索結果の件数のあとに `Java・ripgrep なし` と出ます。
+If [ripgrep](https://github.com/BurntSushi/ripgrep) is available, workspace search runs it as an external process and streams results from JSON. **ripgrep is not bundled.** When it cannot be found, the app falls back to the Java implementation and appends `Java · no ripgrep` after the result counts.
 
-探す順番は次のとおりです。
+Lookup order:
 
-1. jar と同じフォルダの `rg.exe`（Windows）または `rg`（Linux / macOS）（任意で置いた場合）
-2. 起動時の作業フォルダ（任意で置いた場合）
-3. メニュー **ファイル → ripgrep のパスを設定…**
+1. `rg.exe` (Windows) or `rg` (Linux / macOS) next to the jar (optional drop-in)
+2. The working directory at launch (optional drop-in)
+3. Menu **File → Configure ripgrep Path…**
 4. `PATH`
 
-### インストール（推奨）
+### Install (recommended)
 
-- Windows: [ripgrep の Releases](https://github.com/BurntSushi/ripgrep/releases) から取得するか、パッケージマネージャで入れ、`PATH` を通すかメニューでパスを指定します。
-- Linux / macOS: パッケージの `rg` が `PATH` にあればそのまま使えます。
+- Windows: get it from [ripgrep Releases](https://github.com/BurntSushi/ripgrep/releases) or a package manager, then put it on `PATH` or set the path from the menu.
+- Linux / macOS: if the package’s `rg` is on `PATH`, it works as-is.
 
-大文字小文字・正規表現・単語単位・Include / Exclude は今までどおりのチェックです。正規表現は Java の `Pattern` ではなく ripgrep（Rust regex）で評価します。単語単位は ripgrep の Unicode 単語境界です。ASCII だけの文字列検索は 1 回、日本語など非 ASCII や正規表現は UTF-8 と Windows-31J（Shift_JIS / MS932）の 2 回検索して、文字化けしない行を採用します。「開いているファイルのみ」は未保存のバッファを見るため、従来の Java 検索のままです。
+Match case, regex, whole word, and Include / Exclude behave as before. Regex is evaluated by ripgrep (Rust regex), not Java `Pattern`. Whole word uses ripgrep’s Unicode word boundaries. ASCII-only string searches run once; non-ASCII (e.g. Japanese) and regex searches run twice (UTF-8 and Windows-31J / Shift_JIS / MS932) and keep lines that decode cleanly. “Open Files Only” still uses the Java search path so unsaved buffers are included.
 
-## 主なショートカット
+## Main shortcuts
 
-| 操作 | キー |
-|------|------|
+| Action | Key |
+|--------|-----|
 | Open Folder | Ctrl+Shift+O |
 | Open File | Ctrl+O |
 | Save | Ctrl+S |
@@ -67,7 +67,7 @@ Windows では `run.bat` からも起動できます（jar が無ければ Maven
 | Source Control | Ctrl+Shift+G |
 | Explorer | Ctrl+Shift+E |
 
-## 画面構成
+## Layout
 
 ```
 ┌──────────┬─────────────────────────────┐
@@ -79,18 +79,18 @@ Windows では `run.bat` からも起動できます（jar が無ければ Maven
 └────────────────────────────────────────┘
 ```
 
-## モジュール
+## Modules
 
-| パッケージ | 役割 |
-|------------|------|
-| `com.jcode.ui.editor` | タブ付きエディタ |
-| `com.jcode.ui.search` | ファイル内検索・ワークスペース検索 |
-| `com.jcode.ui.git` | Source Control ビュー |
+| Package | Role |
+|---------|------|
+| `com.jcode.ui.editor` | Tabbed editor |
+| `com.jcode.ui.search` | In-file and workspace search |
+| `com.jcode.ui.git` | Source Control view |
 | `com.jcode.service` | SearchService / GitService |
 
-## 次に足しやすいもの
+## Easy next additions
 
-- ターミナル（ProcessBuilder + JPanel）
-- 複数選択 stage / discard
-- push / pull / fetch（認証 UI）
-- 設定画面（テーマ・フォント）
+- Terminal (ProcessBuilder + JPanel)
+- Multi-select stage / discard
+- push / pull / fetch (auth UI)
+- Settings UI (theme / font)

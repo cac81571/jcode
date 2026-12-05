@@ -54,7 +54,7 @@ public final class SearchTabs extends JPanel {
         tabs.putClientProperty("JTabbedPane.maximumTabWidth", 180);
 
         JButton add = new JButton("+");
-        add.setToolTipText("新しい検索");
+        add.setToolTipText("New Search");
         add.setFocusable(false);
         add.setMargin(new Insets(2, 8, 2, 8));
         add.addActionListener(e -> addSearch());
@@ -168,7 +168,7 @@ public final class SearchTabs extends JPanel {
     }
 
     private static String defaultTitle(String id) {
-        return "検索 " + id;
+        return "Search " + id;
     }
 
     private static String titleFor(String id, String query) {

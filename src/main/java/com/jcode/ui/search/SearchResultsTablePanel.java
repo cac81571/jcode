@@ -42,7 +42,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Search hits as a table: No / ファイル / フォルダ / 行数 / ヒット / ヒット文字列 / テキスト.
+ * Search hits as a table: No / File / Folder / Line / Hit / Match / Text.
  * Includes ±N context lines around each hit.
  */
 public final class SearchResultsTablePanel extends JPanel {
@@ -126,9 +126,9 @@ public final class SearchResultsTablePanel extends JPanel {
             }
         });
 
-        JButton copy = new JButton("TSV形式でコピー");
-        copy.setToolTipText("表全体をタブ区切りでコピーします");
-        table.setToolTipText("ダブルクリックでファイルを開く。Ctrl+A で全選択、Ctrl+C で選択行を TSV コピー");
+        JButton copy = new JButton("Copy as TSV");
+        copy.setToolTipText("Copy the whole table as tab-separated values");
+        table.setToolTipText("Double-click to open file. Ctrl+A select all, Ctrl+C copy selected rows as TSV");
         copy.setFocusable(false);
         copy.addActionListener(e -> copyForExcel());
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
@@ -169,12 +169,12 @@ public final class SearchResultsTablePanel extends JPanel {
             table.setRowSelectionInterval(row, row);
         }
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem copyTable = new JMenuItem("TSV形式でコピー");
+        JMenuItem copyTable = new JMenuItem("Copy as TSV");
         copyTable.addActionListener(ev -> copyForExcel());
         menu.add(copyTable);
         TableRow line = row < 0 ? null : model.rowAt(table.convertRowIndexToModel(row));
         if (line != null && line.file() != null) {
-            JMenuItem copyPath = new JMenuItem("パスをコピー");
+            JMenuItem copyPath = new JMenuItem("Copy Path");
             copyPath.addActionListener(ev -> ClipboardPaths.copyAbsolutePath(line.file()));
             menu.add(copyPath);
         }
@@ -306,7 +306,7 @@ public final class SearchResultsTablePanel extends JPanel {
             super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
             TableRow line = model.rowAt(table.convertRowIndexToModel(row));
             if (line != null) {
-                setToolTipText((line.hit() ? "ヒット  " : "前後  ")
+                setToolTipText((line.hit() ? "Hit  " : "Context  ")
                         + line.file().getFileName() + ":" + line.lineNumber()
                         + "  " + compact(line.text()));
             } else {
@@ -387,7 +387,7 @@ public final class SearchResultsTablePanel extends JPanel {
     }
 
     private static final class ResultsModel extends AbstractTableModel {
-        private final String[] columns = {"No", "ファイル", "フォルダ", "行数", "ヒット", "ヒット文字列", "テキスト"};
+        private final String[] columns = {"No", "File", "Folder", "Line", "Hit", "Match", "Text"};
         private List<TableRow> rows = List.of();
         private Path root;
 

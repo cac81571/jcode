@@ -33,7 +33,7 @@ public final class GitStashPanel extends JPanel {
     private final DefaultListModel<GitStashEntry> model = new DefaultListModel<>();
     private final JList<GitStashEntry> list = new JList<>(model);
     private final JLabel countLabel = new JLabel(" ");
-    private final JCheckBox includeUntracked = new JCheckBox("未追跡も", true);
+    private final JCheckBox includeUntracked = new JCheckBox("Include untracked", true);
 
     private GitService git;
     private Runnable onChanged = () -> {
@@ -92,7 +92,7 @@ public final class GitStashPanel extends JPanel {
         });
 
         JButton stash = new JButton("Stash");
-        stash.setToolTipText("作業ツリーの変更をスタッシュ");
+        stash.setToolTipText("Stash working tree changes");
         stash.addActionListener(e -> stashPush());
 
         JPanel headerBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
@@ -161,9 +161,9 @@ public final class GitStashPanel extends JPanel {
                     for (GitStashEntry entry : entries) {
                         model.addElement(entry);
                     }
-                    countLabel.setText(entries.size() + " 件");
+                    countLabel.setText(entries.size() + " item(s)");
                 } catch (Exception ex) {
-                    countLabel.setText("取得失敗");
+                    countLabel.setText("Failed to load");
                     onStatus.accept("Stash list: " + ex.getMessage());
                 }
             }
@@ -176,7 +176,7 @@ public final class GitStashPanel extends JPanel {
         }
         String message = JOptionPane.showInputDialog(
                 this,
-                "スタッシュメッセージ（省略可）:",
+                "Stash message (optional):",
                 "Stash",
                 JOptionPane.PLAIN_MESSAGE
         );
@@ -186,7 +186,7 @@ public final class GitStashPanel extends JPanel {
         try {
             var created = git.stashPush(message, includeUntracked.isSelected());
             if (created == null) {
-                onStatus.accept("スタッシュする変更がありません");
+                onStatus.accept("Nothing to stash");
                 return;
             }
             onStatus.accept("Stashed: " + created.getShortMessage());
@@ -194,7 +194,7 @@ public final class GitStashPanel extends JPanel {
             onChanged.run();
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Stash", JOptionPane.ERROR_MESSAGE);
-            onStatus.accept("Stash 失敗: " + ex.getMessage());
+            onStatus.accept("Stash failed: " + ex.getMessage());
         }
     }
 
@@ -204,9 +204,9 @@ public final class GitStashPanel extends JPanel {
             return;
         }
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem apply = new JMenuItem("Apply（適用・残す）");
-        JMenuItem pop = new JMenuItem("Pop（適用して削除）");
-        JMenuItem drop = new JMenuItem("Drop（削除のみ）");
+        JMenuItem apply = new JMenuItem("Apply (keep stash)");
+        JMenuItem pop = new JMenuItem("Pop (apply and remove)");
+        JMenuItem drop = new JMenuItem("Drop (remove only)");
         apply.addActionListener(e -> applyStash(entry, false));
         pop.addActionListener(e -> applyStash(entry, true));
         drop.addActionListener(e -> dropStash(entry));
@@ -234,7 +234,7 @@ public final class GitStashPanel extends JPanel {
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(),
                     pop ? "Stash Pop" : "Stash Apply", JOptionPane.ERROR_MESSAGE);
-            onStatus.accept("Stash 失敗: " + ex.getMessage());
+            onStatus.accept("Stash failed: " + ex.getMessage());
         }
     }
 
@@ -244,7 +244,7 @@ public final class GitStashPanel extends JPanel {
         }
         int confirm = JOptionPane.showConfirmDialog(
                 this,
-                entry.ref() + "\n" + entry.message() + "\n\nを削除しますか？",
+                entry.ref() + "\n" + entry.message() + "\n\nDelete this stash?",
                 "Stash Drop",
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.WARNING_MESSAGE
@@ -258,7 +258,7 @@ public final class GitStashPanel extends JPanel {
             refresh();
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Stash Drop", JOptionPane.ERROR_MESSAGE);
-            onStatus.accept("Drop 失敗: " + ex.getMessage());
+            onStatus.accept("Drop failed: " + ex.getMessage());
         }
     }
 }

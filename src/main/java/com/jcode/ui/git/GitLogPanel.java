@@ -85,7 +85,7 @@ public final class GitLogPanel extends JPanel {
         list.setFont(UiFonts.ui(13f));
         list.setCellRenderer(renderer);
         list.setFixedCellHeight(38);
-        list.setToolTipText("Ctrl+クリックで2件選択 → 右クリックで範囲パッチ");
+        list.setToolTipText("Ctrl+click to select 2 commits → right-click for range patch");
         list.addListSelectionListener(e -> {
             if (e.getValueIsAdjusting() || suppressSelectionEvent) {
                 return;
@@ -199,7 +199,7 @@ public final class GitLogPanel extends JPanel {
             onCommitSelected.accept(null);
             return;
         }
-        status.setText("読込中…");
+        status.setText("Loading…");
         new SwingWorker<List<GitCommitEntry>, Void>() {
             @Override
             protected List<GitCommitEntry> doInBackground() throws Exception {
@@ -222,7 +222,7 @@ public final class GitLogPanel extends JPanel {
                         onCommitSelected.accept(null);
                     }
                 } catch (Exception ex) {
-                    status.setText("ログ取得失敗");
+                    status.setText("Failed to load log");
                     onStatus.accept("Git log: " + ex.getMessage());
                 }
             }
@@ -240,32 +240,32 @@ public final class GitLogPanel extends JPanel {
         GitCommitEntry[] range = resolveSelectedRange(selected);
         if (range != null) {
             JMenuItem createRangePatch = new JMenuItem(
-                    "選択範囲のパッチを作成（" + range[0].shortId() + ".." + range[1].shortId() + "）…");
+                    "Create patch for selection (" + range[0].shortId() + ".." + range[1].shortId() + ")…");
             createRangePatch.addActionListener(e -> onCreateRangePatch.accept(range[0], range[1]));
             menu.add(createRangePatch);
             menu.addSeparator();
         } else if (entry != null) {
-            JMenuItem createRangePatch = new JMenuItem("コミット範囲のパッチを作成…");
-            createRangePatch.setToolTipText("Ctrl+クリックで2件選択すると、その範囲で作成できます");
+            JMenuItem createRangePatch = new JMenuItem("Create patch for commit range…");
+            createRangePatch.setToolTipText("Ctrl+click 2 commits to create a patch for that range");
             // older=null → open dialog with this commit as "to"
             createRangePatch.addActionListener(e -> onCreateRangePatch.accept(null, entry));
             menu.add(createRangePatch);
         }
 
         if (entry != null) {
-            JMenuItem copyHash = new JMenuItem("コミットハッシュをコピー");
+            JMenuItem copyHash = new JMenuItem("Copy commit hash");
             copyHash.addActionListener(e -> copyCommitHash(entry));
             menu.add(copyHash);
-            JMenuItem createBranch = new JMenuItem("ブランチを作成…");
+            JMenuItem createBranch = new JMenuItem("Create Branch…");
             createBranch.addActionListener(e -> createBranchFrom(entry));
             menu.add(createBranch);
-            JMenuItem createPatch = new JMenuItem("このコミットのパッチを作成…");
+            JMenuItem createPatch = new JMenuItem("Create patch for this commit…");
             createPatch.addActionListener(e -> onCreatePatch.accept(entry));
             menu.add(createPatch);
             menu.addSeparator();
-            JMenuItem soft = new JMenuItem("Soft Reset（HEAD のみ移動）");
-            JMenuItem mixed = new JMenuItem("Mixed Reset（ステージ解除）");
-            JMenuItem hard = new JMenuItem("Hard Reset（作業ツリーも破棄）");
+            JMenuItem soft = new JMenuItem("Soft Reset (move HEAD only)");
+            JMenuItem mixed = new JMenuItem("Mixed Reset (unstage)");
+            JMenuItem hard = new JMenuItem("Hard Reset (discard working tree)");
             soft.addActionListener(e -> resetTo(entry, GitService.ResetMode.SOFT));
             mixed.addActionListener(e -> resetTo(entry, GitService.ResetMode.MIXED));
             hard.addActionListener(e -> resetTo(entry, GitService.ResetMode.HARD));
@@ -283,7 +283,7 @@ public final class GitLogPanel extends JPanel {
         String shortHash = entry.shortId();
         Toolkit.getDefaultToolkit().getSystemClipboard()
                 .setContents(new StringSelection(shortHash), null);
-        onStatus.accept("コピーしました: " + shortHash);
+        onStatus.accept("Copied: " + shortHash);
         status.setText("copied " + shortHash);
     }
 
@@ -354,8 +354,8 @@ public final class GitLogPanel extends JPanel {
         }
         String name = JOptionPane.showInputDialog(
                 this,
-                "ブランチ名（このコミットから作成）:\n" + entry.shortId() + "  " + entry.shortMessage(),
-                "ブランチを作成",
+                "Branch name (create from this commit):\n" + entry.shortId() + "  " + entry.shortMessage(),
+                "Create Branch",
                 JOptionPane.PLAIN_MESSAGE
         );
         if (name == null) {
@@ -367,8 +367,8 @@ public final class GitLogPanel extends JPanel {
         }
         int checkout = JOptionPane.showConfirmDialog(
                 this,
-                "ブランチ「" + name + "」を作成します。\n作成後に切り替えますか？",
-                "ブランチを作成",
+                "Create branch \"" + name + "\".\nSwitch to it after creating?",
+                "Create Branch",
                 JOptionPane.YES_NO_CANCEL_OPTION,
                 JOptionPane.QUESTION_MESSAGE
         );
@@ -378,16 +378,16 @@ public final class GitLogPanel extends JPanel {
         try {
             if (checkout == JOptionPane.YES_OPTION) {
                 git.createAndCheckoutBranch(name, entry.id());
-                onStatus.accept("作成して切替: " + name + " @ " + entry.shortId());
+                onStatus.accept("Created and switched: " + name + " @ " + entry.shortId());
                 onReset.run();
             } else {
                 git.createBranch(name, entry.id());
-                onStatus.accept("ブランチ作成: " + name + " @ " + entry.shortId());
+                onStatus.accept("Branch created: " + name + " @ " + entry.shortId());
             }
             refresh();
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), "ブランチを作成", JOptionPane.ERROR_MESSAGE);
-            onStatus.accept("ブランチ作成失敗: " + ex.getMessage());
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Create Branch", JOptionPane.ERROR_MESSAGE);
+            onStatus.accept("Branch creation failed: " + ex.getMessage());
         }
     }
 
@@ -401,15 +401,15 @@ public final class GitLogPanel extends JPanel {
             case HARD -> "Hard";
         };
         StringBuilder message = new StringBuilder();
-        message.append(modeLabel).append(" Reset しますか？\n\n")
+        message.append(modeLabel).append(" Reset — are you sure?\n\n")
                 .append(entry.shortId()).append("  ").append(entry.shortMessage()).append("\n")
                 .append("author: ").append(entry.author()).append("\n");
         if (mode == GitService.ResetMode.HARD) {
-            message.append("\n※ 未コミットの変更はすべて失われます。");
+            message.append("\nNote: All uncommitted changes will be lost.");
         } else if (mode == GitService.ResetMode.MIXED) {
-            message.append("\n※ インデックスは戻り、作業ツリーの変更は残ります。");
+            message.append("\nNote: Index is reset; working tree changes are kept.");
         } else {
-            message.append("\n※ インデックスと作業ツリーはそのままです。");
+            message.append("\nNote: Index and working tree are left unchanged.");
         }
         int choice = JOptionPane.showConfirmDialog(
                 this,
@@ -430,7 +430,7 @@ public final class GitLogPanel extends JPanel {
             refresh();
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Reset", JOptionPane.ERROR_MESSAGE);
-            onStatus.accept("Reset 失敗: " + ex.getMessage());
+            onStatus.accept("Reset failed: " + ex.getMessage());
         }
     }
 

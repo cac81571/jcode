@@ -33,22 +33,22 @@ public final class SearchExtensionsDialog {
     public static boolean show(Component parent) {
         Window owner = parent == null ? null : SwingUtilities.getWindowAncestor(parent);
         JDialog dialog = create(owner);
-        dialog.setTitle("検索の対象拡張子");
+        dialog.setTitle("Search file extensions");
 
         JTextArea area = new JTextArea(SearchTextTypes.format(SearchTextTypes.extensions()), 12, 52);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
         area.setFont(new JTextField().getFont());
 
-        JLabel hint = new JLabel("<html>Include(file) が空のときに検索する拡張子です。"
-                + "カンマ、空白、改行で区切ります。<br>"
-                + "*.xhtml や .xhtml は xhtml として保存します。"
-                + "Include(file) を指定した検索には、この一覧を使いません。</html>");
+        JLabel hint = new JLabel("<html>Extensions searched when Include(file) is empty. "
+                + "Separate with commas, spaces, or newlines.<br>"
+                + "*.xhtml or .xhtml is stored as xhtml. "
+                + "This list is not used when Include(file) is set.</html>");
 
-        JButton save = new JButton("保存");
-        JButton reset = new JButton("初期値に戻す");
-        JButton cancel = new JButton("キャンセル");
-        reset.setToolTipText("表示を初期値に戻します。保存するまで確定しません");
+        JButton save = new JButton("Save");
+        JButton reset = new JButton("Reset to Defaults");
+        JButton cancel = new JButton("Cancel");
+        reset.setToolTipText("Restore the default list in the editor. Not saved until you click Save");
         boolean[] saved = {false};
 
         save.addActionListener(e -> {
@@ -56,15 +56,15 @@ public final class SearchExtensionsDialog {
                 List<String> rejected = SearchTextTypes.rejected(area.getText());
                 if (!rejected.isEmpty()) {
                     JOptionPane.showMessageDialog(dialog,
-                            "次の指定は拡張子として保存できません:\n" + String.join(", ", rejected),
-                            "検索の対象拡張子",
+                            "These values cannot be saved as extensions:\n" + String.join(", ", rejected),
+                            "Search file extensions",
                             JOptionPane.WARNING_MESSAGE);
                     return;
                 }
                 if (SearchTextTypes.isEmpty(area.getText())) {
                     int choice = JOptionPane.showConfirmDialog(dialog,
-                            "拡張子が空です。Include(file) を空にすると、Dockerfile などの決まった名前以外は検索されません。\n保存しますか？",
-                            "検索の対象拡張子",
+                            "The extension list is empty. With an empty Include(file), only fixed names like Dockerfile will be searched.\nSave anyway?",
+                            "Search file extensions",
                             JOptionPane.OK_CANCEL_OPTION,
                             JOptionPane.WARNING_MESSAGE);
                     if (choice != JOptionPane.OK_OPTION) {
@@ -76,8 +76,8 @@ public final class SearchExtensionsDialog {
                 dialog.dispose();
             } catch (RuntimeException ex) {
                 JOptionPane.showMessageDialog(dialog,
-                        ex.getMessage() == null ? "保存できませんでした。" : ex.getMessage(),
-                        "検索の対象拡張子",
+                        ex.getMessage() == null ? "Could not save." : ex.getMessage(),
+                        "Search file extensions",
                         JOptionPane.WARNING_MESSAGE);
             }
         });

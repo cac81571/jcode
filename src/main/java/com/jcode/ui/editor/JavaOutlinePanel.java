@@ -42,8 +42,8 @@ import java.util.function.IntConsumer;
 public final class JavaOutlinePanel extends JPanel {
 
     private enum SortMode {
-        SOURCE("出現順"),
-        ALPHA("アルファベット順");
+        SOURCE("Source order"),
+        ALPHA("Alphabetical");
 
         private final String label;
 
@@ -57,18 +57,18 @@ public final class JavaOutlinePanel extends JPanel {
         }
     }
 
-    private final JLabel title = new JLabel("アウトライン");
+    private final JLabel title = new JLabel("Outline");
     private final JLabel status = new JLabel(" ");
     private final JTextField filterField = new JTextField();
-    private final JRadioButton fieldSource = new JRadioButton("出現順", true);
-    private final JRadioButton fieldAlpha = new JRadioButton("アルファベット順");
-    private final JRadioButton methodSource = new JRadioButton("出現順", true);
-    private final JRadioButton methodAlpha = new JRadioButton("アルファベット順");
+    private final JRadioButton fieldSource = new JRadioButton("Source order", true);
+    private final JRadioButton fieldAlpha = new JRadioButton("Alphabetical");
+    private final JRadioButton methodSource = new JRadioButton("Source order", true);
+    private final JRadioButton methodAlpha = new JRadioButton("Alphabetical");
     private final ButtonGroup fieldSortGroup = new ButtonGroup();
     private final ButtonGroup methodSortGroup = new ButtonGroup();
-    private final SymbolTable classes = new SymbolTable("行数", "クラス");
-    private final SymbolTable fields = new SymbolTable("行数", "フィールド");
-    private final SymbolTable methods = new SymbolTable("行数", "メソッド");
+    private final SymbolTable classes = new SymbolTable("Line", "Class");
+    private final SymbolTable fields = new SymbolTable("Line", "Field");
+    private final SymbolTable methods = new SymbolTable("Line", "Method");
     private List<Symbol> types = List.of();
     private boolean suppress;
     private IntConsumer onJump = line -> {
@@ -81,8 +81,8 @@ public final class JavaOutlinePanel extends JPanel {
         setMinimumSize(new Dimension(180, 120));
         title.setFont(UiFonts.ui(13f));
 
-        filterField.putClientProperty("JTextField.placeholderText", "フィルタ");
-        filterField.setToolTipText("クラス・フィールド・メソッド名で絞り込み");
+        filterField.putClientProperty("JTextField.placeholderText", "Filter");
+        filterField.setToolTipText("Filter by class, field, or method name");
         filterField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
@@ -117,18 +117,18 @@ public final class JavaOutlinePanel extends JPanel {
                 jumpLater(symbol.line());
             }
         });
-        wireSort(fieldSource, fieldAlpha, fieldSortGroup, "フィールドの並び順");
-        wireSort(methodSource, methodAlpha, methodSortGroup, "メソッドの並び順");
+        wireSort(fieldSource, fieldAlpha, fieldSortGroup, "Field sort order");
+        wireSort(methodSource, methodAlpha, methodSortGroup, "Method sort order");
 
         JSplitPane members = new JSplitPane(
                 JSplitPane.VERTICAL_SPLIT,
-                section("フィールド", sortRadios(fieldSource, fieldAlpha), fields),
-                section("メソッド", sortRadios(methodSource, methodAlpha), methods));
+                section("Field", sortRadios(fieldSource, fieldAlpha), fields),
+                section("Method", sortRadios(methodSource, methodAlpha), methods));
         members.setResizeWeight(0.5);
         members.setContinuousLayout(true);
         JSplitPane body = new JSplitPane(
                 JSplitPane.VERTICAL_SPLIT,
-                section("クラス", null, classes),
+                section("Class", null, classes),
                 members);
         body.setResizeWeight(0.34);
         body.setContinuousLayout(true);
@@ -153,13 +153,13 @@ public final class JavaOutlinePanel extends JPanel {
     }
 
     public void showSource(String fileName, String source) {
-        title.setText("アウトライン — " + (fileName == null ? "" : fileName));
+        title.setText("Outline — " + (fileName == null ? "" : fileName));
         types = flattenTypes(JavaOutlineParser.parse(source));
         applyView();
     }
 
     public void showMessage(String message) {
-        title.setText("アウトライン");
+        title.setText("Outline");
         types = List.of();
         suppress = true;
         try {
@@ -189,11 +189,11 @@ public final class JavaOutlinePanel extends JPanel {
             suppress = false;
         }
         if (types.isEmpty()) {
-            status.setText("クラスなし");
+            status.setText("No classes");
         } else if (query.isEmpty()) {
-            status.setText(types.size() + " クラス");
+            status.setText(types.size() + " class(es)");
         } else {
-            status.setText(shown.size() + " / " + types.size() + " クラス");
+            status.setText(shown.size() + " / " + types.size() + " class(es)");
         }
     }
 
@@ -425,8 +425,8 @@ public final class JavaOutlinePanel extends JPanel {
     }
 
     private static final class Model extends AbstractTableModel {
-        private String lineHeader = "行数";
-        private String nameHeader = "名前";
+        private String lineHeader = "Line";
+        private String nameHeader = "Name";
         private List<Symbol> rows = List.of();
 
         @Override

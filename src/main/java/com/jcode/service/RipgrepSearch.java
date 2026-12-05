@@ -76,7 +76,7 @@ final class RipgrepSearch {
                 return WorkspaceSearch.Outcome.failed(second.failure());
             }
             if (second.encodingUnsupported()) {
-                suffix = "ripgrep・Shift_JIS 未対応";
+                suffix = "ripgrep · Shift_JIS unsupported";
             }
         }
         emitter.flush();
@@ -179,7 +179,7 @@ final class RipgrepSearch {
                 code = process.exitValue();
             } catch (IllegalThreadStateException ex) {
                 Processes.kill(process);
-                return Pass.failed("ripgrep が終了しませんでした");
+                return Pass.failed("ripgrep did not exit");
             }
             String stderrText = errors.toString().trim();
             if (encoding != null && isUnknownEncoding(stderrText)) {
@@ -369,7 +369,7 @@ final class RipgrepSearch {
 
     static String oneLine(String stderr) {
         if (stderr == null || stderr.isBlank()) {
-            return "ripgrep がエラー終了しました";
+            return "ripgrep exited with an error";
         }
         String flat = stderr.trim().replaceAll("\\s+", " ");
         return flat.length() <= 180 ? flat : flat.substring(0, 179) + "…";

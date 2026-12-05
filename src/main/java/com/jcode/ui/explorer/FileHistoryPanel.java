@@ -41,7 +41,7 @@ public final class FileHistoryPanel extends JPanel {
 
     private final DefaultListModel<GitCommitEntry> model = new DefaultListModel<>();
     private final JList<GitCommitEntry> list = new JList<>(model);
-    private final JLabel titleLabel = new JLabel("変更履歴");
+    private final JLabel titleLabel = new JLabel("File History");
     private final JLabel status = new JLabel(" ");
     private final AtomicInteger loadGeneration = new AtomicInteger();
 
@@ -100,7 +100,7 @@ public final class FileHistoryPanel extends JPanel {
         });
 
         JButton close = new JButton("×");
-        close.setToolTipText("パネルを閉じる");
+        close.setToolTipText("Close panel");
         close.setMargin(new java.awt.Insets(0, 6, 0, 6));
         close.addActionListener(e -> closePanel());
 
@@ -148,7 +148,7 @@ public final class FileHistoryPanel extends JPanel {
         String name = normalized.getFileName() != null
                 ? normalized.getFileName().toString()
                 : normalized.toString();
-        titleLabel.setText("変更履歴 — " + name);
+        titleLabel.setText("File History — " + name);
         titleLabel.setToolTipText(normalized.toString());
         loadHistory(selectFirst);
     }
@@ -162,9 +162,9 @@ public final class FileHistoryPanel extends JPanel {
         String name = this.file != null && this.file.getFileName() != null
                 ? this.file.getFileName().toString()
                 : "";
-        titleLabel.setText("変更履歴 — " + name);
+        titleLabel.setText("File History — " + name);
         titleLabel.setToolTipText(this.file != null ? this.file.toString() : null);
-        status.setText(reason == null ? "履歴なし" : reason);
+        status.setText(reason == null ? "No history" : reason);
     }
 
     public Path currentFile() {
@@ -177,7 +177,7 @@ public final class FileHistoryPanel extends JPanel {
         file = null;
         model.clear();
         list.clearSelection();
-        titleLabel.setText("変更履歴");
+        titleLabel.setText("File History");
         titleLabel.setToolTipText(null);
         status.setText(" ");
     }
@@ -195,7 +195,7 @@ public final class FileHistoryPanel extends JPanel {
             status.setText(" ");
             return;
         }
-        status.setText("読込中…");
+        status.setText("Loading…");
         GitService service = git;
         Path target = file;
         int gen = loadGeneration.get();
@@ -218,16 +218,16 @@ public final class FileHistoryPanel extends JPanel {
                     }
                     String rel = service.toRepoRelativePath(target);
                     String label = rel != null ? PathEllipsis.middle(rel, 36) : String.valueOf(target.getFileName());
-                    status.setText(label + " · " + entries.size() + " 件");
+                    status.setText(label + " · " + entries.size() + " commits");
                     if (selectFirst && !entries.isEmpty()) {
                         list.setSelectedIndex(0);
                     }
                 } catch (Exception ex) {
-                    status.setText("履歴の取得に失敗");
+                    status.setText("Failed to load history");
                     JOptionPane.showMessageDialog(
                             FileHistoryPanel.this,
                             ex.getMessage(),
-                            "変更履歴",
+                            "File History",
                             JOptionPane.ERROR_MESSAGE);
                 }
             }
@@ -243,7 +243,7 @@ public final class FileHistoryPanel extends JPanel {
         Path target = file;
         String commitId = entry.id();
         int gen = loadGeneration.get();
-        status.setText("Diff 読込中… " + entry.shortId());
+        status.setText("Loading diff… " + entry.shortId());
         new SwingWorker<DiffTexts, Void>() {
             @Override
             protected DiffTexts doInBackground() throws Exception {
@@ -260,11 +260,11 @@ public final class FileHistoryPanel extends JPanel {
                     onShowDiff.accept(texts);
                     status.setText(entry.shortId() + "  " + entry.shortMessage());
                 } catch (Exception ex) {
-                    status.setText("Diff 失敗");
+                    status.setText("Diff failed");
                     JOptionPane.showMessageDialog(
                             FileHistoryPanel.this,
                             ex.getMessage(),
-                            "変更履歴",
+                            "File History",
                             JOptionPane.ERROR_MESSAGE);
                 }
             }

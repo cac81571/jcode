@@ -64,7 +64,7 @@ public final class QuickOpenDialog extends JDialog {
     private int indexSeq;
 
     public QuickOpenDialog(Frame owner, Path initialProject, Consumer<Path> onOpen) {
-        super(owner, "ファイルを開く", true);
+        super(owner, "Open File", true);
         this.workspaceRoot = initialProject == null ? null : initialProject.toAbsolutePath().normalize();
         this.onOpen = onOpen;
 
@@ -77,24 +77,24 @@ public final class QuickOpenDialog extends JDialog {
                 queryField,
                 queryHistory,
                 SearchHistory.Kind.QUICK_OPEN_FILENAME,
-                "ファイル名の一部を入力…",
-                "ファイル名・パスの一部。履歴から選択可",
-                "ファイル名履歴をクリア");
+                "Type part of a file name…",
+                "Part of a file name or path. Select from history",
+                "Clear file name history");
         editorOf(queryField).setFont(UiFonts.ui(14f));
         configureHistoryCombo(
                 folderField,
                 folderHistory,
                 SearchHistory.Kind.QUICK_OPEN_FOLDER,
-                "例: src/main, com/jcode",
-                "相対パスに含まれるフォルダ。カンマ区切りで複数（いずれかに一致）。履歴から選択可",
-                "フォルダ履歴をクリア");
+                "e.g. src/main, com/jcode",
+                "Folder in the relative path. Comma-separated (match any). Select from history",
+                "Clear folder history");
         configureHistoryCombo(
                 extensionField,
                 extensionHistory,
                 SearchHistory.Kind.QUICK_OPEN_EXTENSION,
-                "例: java, xml",
-                "拡張子。カンマ区切りで複数（ドットは不要）。履歴から選択可",
-                "拡張子履歴をクリア");
+                "e.g. java, xml",
+                "File extensions. Comma-separated (no dots). Select from history",
+                "Clear extension history");
         setProjectNameLabel(workspaceRoot);
         showLastValue(queryField, SearchHistory.Kind.QUICK_OPEN_FILENAME);
         showLastValue(folderField, SearchHistory.Kind.QUICK_OPEN_FOLDER);
@@ -109,8 +109,8 @@ public final class QuickOpenDialog extends JDialog {
         status.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         status.setFont(UiFonts.ui(11.5f));
 
-        JPanel folderRow = labeledField("フォルダ", folderField);
-        JPanel extensionRow = labeledField("拡張子", extensionField);
+        JPanel folderRow = labeledField("Folder", folderField);
+        JPanel extensionRow = labeledField("Extension", extensionField);
         JPanel filterRow = new JPanel(new BorderLayout(8, 0));
         filterRow.add(projectNameLabel, BorderLayout.WEST);
         filterRow.add(folderRow, BorderLayout.CENTER);
@@ -161,7 +161,7 @@ public final class QuickOpenDialog extends JDialog {
     private void setProjectNameLabel(Path folder) {
         String value = ProjectLabels.display(folder);
         if (value.isBlank()) {
-            projectNameLabel.setText("プロジェクト未選択");
+            projectNameLabel.setText("No project selected");
             projectNameLabel.setToolTipText(null);
         } else {
             projectNameLabel.setText(value);
@@ -248,7 +248,7 @@ public final class QuickOpenDialog extends JDialog {
             SearchHistory.clear(kind);
             setComboEditorText(combo, "");
             reloadHistory(combo, model, kind);
-            status.setText(clearLabel.replace("をクリア", "をクリアしました"));
+            status.setText(clearLabel.replaceFirst("^Clear ", "") + " cleared");
         });
         menu.add(clear);
         combo.setComponentPopupMenu(menu);
@@ -324,11 +324,11 @@ public final class QuickOpenDialog extends JDialog {
         if (root == null || !Files.isDirectory(root)) {
             indexed = List.of();
             model.clear();
-            status.setText("プロジェクトを選択してください");
+            status.setText("Please select a project");
             return;
         }
         int seq = ++indexSeq;
-        status.setText("ファイル一覧を収集中…");
+        status.setText("Indexing files…");
         new SwingWorker<List<Path>, Void>() {
             @Override
             protected List<Path> doInBackground() throws Exception {
@@ -342,10 +342,10 @@ public final class QuickOpenDialog extends JDialog {
                 }
                 try {
                     indexed = get();
-                    status.setText(indexed.size() + " ファイル");
+                    status.setText(indexed.size() + " files");
                     scheduleFilter();
                 } catch (Exception ex) {
-                    status.setText("一覧取得に失敗: " + ex.getMessage());
+                    status.setText("Failed to list files: " + ex.getMessage());
                 }
             }
         }.execute();
@@ -373,14 +373,14 @@ public final class QuickOpenDialog extends JDialog {
             if (!hits.isEmpty()) {
                 list.setSelectedIndex(0);
             }
-            String shown = hits.size() + " 件";
+            String shown = hits.size() + " results";
             String scope = scopeText(folders, extensions);
             if (query.isBlank() && scope.isEmpty()) {
-                status.setText(indexed.size() + " ファイル · 絞り込みなし");
+                status.setText(indexed.size() + " files · no filter");
             } else if (query.isBlank()) {
                 status.setText(shown + " · " + scope);
             } else {
-                status.setText(shown + " · 「" + query.trim() + "」" + (scope.isEmpty() ? "" : " · " + scope));
+                status.setText(shown + " · \"" + query.trim() + "\"" + (scope.isEmpty() ? "" : " · " + scope));
             }
         });
     }
@@ -392,12 +392,12 @@ public final class QuickOpenDialog extends JDialog {
             return "";
         }
         if (folder.isEmpty()) {
-            return "拡張子 " + extension;
+            return "ext " + extension;
         }
         if (extension.isEmpty()) {
-            return "フォルダ " + folder;
+            return "folder " + folder;
         }
-        return "フォルダ " + folder + " · 拡張子 " + extension;
+        return "folder " + folder + " · ext " + extension;
     }
 
     private void openSelected() {

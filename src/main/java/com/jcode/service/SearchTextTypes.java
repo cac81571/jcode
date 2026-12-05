@@ -76,7 +76,7 @@ public final class SearchTextTypes {
         }
         String stored = String.join(",", parsed.accepted());
         if (stored.length() > Preferences.MAX_VALUE_LENGTH) {
-            throw new IllegalArgumentException("拡張子の指定が長すぎます。");
+            throw new IllegalArgumentException("Extension list is too long.");
         }
         active.put(KEY, stored);
         return List.of();

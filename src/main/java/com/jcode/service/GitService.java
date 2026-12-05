@@ -171,7 +171,7 @@ public final class GitService implements Closeable {
         String normalized = requireBranchName(name);
         String current = currentBranch();
         if (normalized.equals(current)) {
-            throw new IllegalArgumentException("現在のブランチは削除できません: " + normalized);
+            throw new IllegalArgumentException("Cannot delete the current branch: " + normalized);
         }
         git.branchDelete()
                 .setBranchNames(normalized)
@@ -181,14 +181,14 @@ public final class GitService implements Closeable {
 
     private static String requireBranchName(String name) {
         if (name == null || name.isBlank()) {
-            throw new IllegalArgumentException("ブランチ名が空です");
+            throw new IllegalArgumentException("Branch name is empty");
         }
         String trimmed = name.trim();
         if (trimmed.contains("..") || trimmed.contains(" ") || trimmed.startsWith("-")
                 || trimmed.contains("\\") || trimmed.contains("~") || trimmed.contains("^")
                 || trimmed.contains(":") || trimmed.contains("?") || trimmed.contains("*")
                 || trimmed.contains("[") || trimmed.endsWith(".") || trimmed.endsWith("/")) {
-            throw new IllegalArgumentException("不正なブランチ名です: " + trimmed);
+            throw new IllegalArgumentException("Invalid branch name: " + trimmed);
         }
         return trimmed;
     }
@@ -300,7 +300,7 @@ public final class GitService implements Closeable {
 
     private static String stashRef(int index) {
         if (index < 0) {
-            throw new IllegalArgumentException("不正な stash index: " + index);
+            throw new IllegalArgumentException("Invalid stash index: " + index);
         }
         return "stash@{" + index + "}";
     }
@@ -338,11 +338,11 @@ public final class GitService implements Closeable {
     public byte[] createBinaryPatchForCommit(String commitId)
             throws IOException, InterruptedException {
         if (commitId == null || commitId.isBlank()) {
-            throw new IllegalArgumentException("commit id が空です");
+            throw new IllegalArgumentException("commit id is empty");
         }
         ObjectId id = repository.resolve(commitId);
         if (id == null) {
-            throw new IOException("コミットが見つかりません: " + commitId);
+            throw new IOException("Commit not found: " + commitId);
         }
         List<String> cmd = new ArrayList<>();
         cmd.add("git");
@@ -371,13 +371,13 @@ public final class GitService implements Closeable {
         String from = fromRef == null ? "" : fromRef.trim();
         String to = toRef == null ? "" : toRef.trim();
         if (from.isEmpty() || to.isEmpty()) {
-            throw new IllegalArgumentException("開始と終了のコミットを指定してください");
+            throw new IllegalArgumentException("Specify both start and end commits");
         }
         if (repository.resolve(from) == null) {
-            throw new IOException("開始リビジョンが見つかりません: " + from);
+            throw new IOException("Start revision not found: " + from);
         }
         if (repository.resolve(to) == null) {
-            throw new IOException("終了リビジョンが見つかりません: " + to);
+            throw new IOException("End revision not found: " + to);
         }
         List<String> cmd = new ArrayList<>();
         cmd.add("git");
@@ -426,7 +426,7 @@ public final class GitService implements Closeable {
         if (code >= 2) {
             String message = new String(output, StandardCharsets.UTF_8).trim();
             if (message.isEmpty()) {
-                message = "git 終了コード " + code;
+                message = "git exit code " + code;
             }
             throw new IOException(message);
         }
@@ -869,11 +869,11 @@ public final class GitService implements Closeable {
      */
     public void resetTo(String commitId, ResetMode mode) throws GitAPIException, IOException {
         if (commitId == null || commitId.isBlank()) {
-            throw new IllegalArgumentException("commit id が空です");
+            throw new IllegalArgumentException("commit id is empty");
         }
         ObjectId target = repository.resolve(commitId);
         if (target == null) {
-            throw new IOException("コミットが見つかりません: " + commitId);
+            throw new IOException("Commit not found: " + commitId);
         }
         ResetCommand.ResetType type = switch (mode) {
             case SOFT -> ResetCommand.ResetType.SOFT;

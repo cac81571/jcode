@@ -91,10 +91,10 @@ public final class SearchSidebar extends JPanel {
     private final JComboBox<String> includeDirField = new JComboBox<>(includeDirHistoryModel);
     private final JComboBox<String> excludeFileField = new JComboBox<>(excludeFileHistoryModel);
     private final JComboBox<String> excludeDirField = new JComboBox<>(excludeDirHistoryModel);
-    private final JCheckBox matchCase = new JCheckBox("大文字小文字を区別");
-    private final JCheckBox wholeWord = new JCheckBox("単語単位");
-    private final JCheckBox regex = new JCheckBox("正規表現");
-    private final JCheckBox openFileOnly = new JCheckBox("開いているファイルのみ");
+    private final JCheckBox matchCase = new JCheckBox("Match Case");
+    private final JCheckBox wholeWord = new JCheckBox("Whole Word");
+    private final JCheckBox regex = new JCheckBox("Regex");
+    private final JCheckBox openFileOnly = new JCheckBox("Open files only");
     private final JSpinner contextSpinner = new JSpinner(new SpinnerNumberModel(1, 0, 20, 1));
     private final JLabel summary = new JLabel(" ");
     private final DefaultMutableTreeNode rootNode = new DefaultMutableTreeNode("results");
@@ -104,17 +104,17 @@ public final class SearchSidebar extends JPanel {
     private final JTable resultsTable = new JTable(resultRows);
     private final CardLayout resultCards = new CardLayout();
     private final JPanel resultBody = new JPanel(resultCards);
-    private final JToggleButton treeModeBtn = new JToggleButton("ツリー", true);
-    private final JToggleButton tableModeBtn = new JToggleButton("テーブル", false);
-    private final JButton copyTsvBtn = new JButton("TSVコピー");
-    private final JButton searchBtn = new JButton("検索");
-    private final JButton cancelBtn = new JButton("キャンセル");
-    private final JButton collapseAllBtn = new JButton("全て折りたたむ");
-    private final JButton expandAllBtn = new JButton("全て展開");
+    private final JToggleButton treeModeBtn = new JToggleButton("Tree", true);
+    private final JToggleButton tableModeBtn = new JToggleButton("Table", false);
+    private final JButton copyTsvBtn = new JButton("Copy TSV");
+    private final JButton searchBtn = new JButton("Search");
+    private final JButton cancelBtn = new JButton("Cancel");
+    private final JButton collapseAllBtn = new JButton("Collapse All");
+    private final JButton expandAllBtn = new JButton("Expand All");
     private final JPanel foldBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-    private final JButton tableViewBtn = new JButton("テーブル");
-    private final JButton editorViewBtn = new JButton("エディタ");
-    private final JButton replaceAllBtn = new JButton("すべて置換");
+    private final JButton tableViewBtn = new JButton("Table");
+    private final JButton editorViewBtn = new JButton("Editor");
+    private final JButton replaceAllBtn = new JButton("Replace All");
     private final Supplier<Path> workspaceRoot;
     private Supplier<ActiveFile> activeFile = () -> null;
     private BiConsumer<Path, SearchMatch> onOpenMatch = (p, m) -> {
@@ -150,44 +150,44 @@ public final class SearchSidebar extends JPanel {
         this.workspaceRoot = workspaceRoot;
         setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
-        matchCase.setToolTipText("大文字と小文字を区別して検索");
-        wholeWord.setToolTipText("単語単位で一致");
-        regex.setToolTipText("正規表現で検索");
-        openFileOnly.setToolTipText("エディタで選択中のファイルだけを検索（未保存の内容も対象）。Include / Exclude も適用");
-        contextSpinner.setToolTipText("右側に開くときの前後行数 (±N)。テキストとテーブルの両方に適用");
+        matchCase.setToolTipText("Match Case");
+        wholeWord.setToolTipText("Match Whole Word");
+        regex.setToolTipText("Use Regular Expression");
+        openFileOnly.setToolTipText("Search only the active editor file (includes unsaved changes). Include / Exclude still apply");
+        contextSpinner.setToolTipText("Context lines (±N) when opening results on the right. Applies to text and table views");
         ((JSpinner.DefaultEditor) contextSpinner.getEditor()).getTextField().setColumns(2);
 
         queryField.setEditable(true);
-        queryField.setToolTipText("検索キーワード（履歴から選択可 / 右クリックで履歴クリア）");
-        setComboPlaceholder(queryField, "検索キーワード…");
+        queryField.setToolTipText("Search (pick from history / right-click to clear history)");
+        setComboPlaceholder(queryField, "Search…");
         configureProjectNameLabel();
         configureFilter(
                 includeFileField,
-                "対象ファイル（カンマ区切りの glob。空ならすべて）",
-                "例: *.java, **/Foo.java",
+                "Files to include (comma-separated globs; empty = all)",
+                "e.g. *.java, **/Foo.java",
                 SearchHistory.Kind.INCLUDE_FILE,
-                "Include(file) 履歴をクリア");
+                "Clear Include(file) history");
         configureFilter(
                 includeDirField,
-                "対象フォルダ（カンマ区切り。配下のファイルを検索。空ならすべて）",
-                "例: src, src/main",
+                "Folders to include (comma-separated; search under these; empty = all)",
+                "e.g. src, src/main",
                 SearchHistory.Kind.INCLUDE_DIR,
-                "Include(dir) 履歴をクリア");
+                "Clear Include(dir) history");
         configureFilter(
                 excludeFileField,
-                "除外ファイル（カンマ区切りの glob）",
-                "例: *.min.js",
+                "Files to exclude (comma-separated globs)",
+                "e.g. *.min.js",
                 SearchHistory.Kind.EXCLUDE_FILE,
-                "Exclude(file) 履歴をクリア");
+                "Clear Exclude(file) history");
         configureFilter(
                 excludeDirField,
-                "除外フォルダ（カンマ区切り。その配下は検索しない）",
-                "例: target, test",
+                "Folders to exclude (comma-separated; skip their contents)",
+                "e.g. target, test",
                 SearchHistory.Kind.EXCLUDE_DIR,
-                "Exclude(dir) 履歴をクリア");
+                "Clear Exclude(dir) history");
         reloadHistoryModel();
         reloadFilterHistoryModels();
-        installHistoryPopup(queryField, SearchHistory.Kind.QUERY, "検索履歴をクリア");
+        installHistoryPopup(queryField, SearchHistory.Kind.QUERY, "Clear search history");
 
         JPanel opts = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
         opts.add(matchCase);
@@ -198,10 +198,10 @@ public final class SearchSidebar extends JPanel {
         titleRow.add(projectNameLabel, BorderLayout.WEST);
         titleRow.add(opts, BorderLayout.EAST);
 
-        replaceField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "置換文字列");
-        replaceField.setToolTipText("置換後の文字列");
+        replaceField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Replace");
+        replaceField.setToolTipText("Replacement string");
 
-        searchBtn.setToolTipText("検索 (Enter)");
+        searchBtn.setToolTipText("Search (Enter)");
         searchBtn.addActionListener(e -> runSearch());
         searchOnEnter(queryField);
         searchOnEnter(replaceField);
@@ -211,7 +211,7 @@ public final class SearchSidebar extends JPanel {
         searchOnEnter(excludeDirField);
         searchOnEnter(((JSpinner.DefaultEditor) contextSpinner.getEditor()).getTextField());
         cancelBtn.setVisible(false);
-        cancelBtn.setToolTipText("検索を中止 (Esc)");
+        cancelBtn.setToolTipText("Cancel search (Esc)");
         cancelBtn.addActionListener(e -> cancelSearch());
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "cancelSearch");
@@ -223,12 +223,12 @@ public final class SearchSidebar extends JPanel {
         });
 
         replaceAllBtn.setEnabled(false);
-        replaceAllBtn.setToolTipText("検索結果のファイルすべてで置換（要確認）");
+        replaceAllBtn.setToolTipText("Replace in all result files (confirmation required)");
         replaceAllBtn.addActionListener(e -> runReplaceAll());
         equalizeSearchButtonWidth();
 
-        collapseAllBtn.setToolTipText("検索結果をすべて折りたたむ");
-        expandAllBtn.setToolTipText("検索結果をすべて展開する");
+        collapseAllBtn.setToolTipText("Collapse all results");
+        expandAllBtn.setToolTipText("Expand all results");
         collapseAllBtn.addActionListener(e -> collapseAll());
         expandAllBtn.addActionListener(e -> expandAll());
 
@@ -253,36 +253,36 @@ public final class SearchSidebar extends JPanel {
 
         tableViewBtn.setEnabled(false);
         editorViewBtn.setEnabled(false);
-        tableViewBtn.setToolTipText("検索結果をテーブルとして右側に開く（前後 N 行。● がヒット行）");
-        editorViewBtn.setToolTipText("検索結果をテキストとして右側に開く（前後 N 行）");
+        tableViewBtn.setToolTipText("Open results as a table on the right (±N context lines; ● marks hit lines)");
+        editorViewBtn.setToolTipText("Open results as text on the right (±N context lines)");
         tableViewBtn.addActionListener(e -> openResults(true));
         editorViewBtn.addActionListener(e -> openResults(false));
 
         ButtonGroup resultModes = new ButtonGroup();
         resultModes.add(treeModeBtn);
         resultModes.add(tableModeBtn);
-        treeModeBtn.setToolTipText("検索結果をツリーで表示");
-        tableModeBtn.setToolTipText("検索結果をテーブルで表示");
+        treeModeBtn.setToolTipText("Show results as a tree");
+        tableModeBtn.setToolTipText("Show results as a table");
         treeModeBtn.addActionListener(e -> showResultMode(false));
         tableModeBtn.addActionListener(e -> showResultMode(true));
 
         JPanel editorActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         editorActions.add(treeModeBtn);
         editorActions.add(tableModeBtn);
-        editorActions.add(new JLabel("前後"));
+        editorActions.add(new JLabel("±"));
         editorActions.add(contextSpinner);
-        editorActions.add(new JLabel("行"));
+        editorActions.add(new JLabel("lines"));
         editorActions.add(tableViewBtn);
         editorActions.add(editorViewBtn);
 
         foldBtns.add(expandAllBtn);
         foldBtns.add(collapseAllBtn);
-        copyTsvBtn.setToolTipText("テーブルをタブ区切りでクリップボードにコピー");
+        copyTsvBtn.setToolTipText("Copy table as tab-separated values");
         copyTsvBtn.setVisible(false);
         copyTsvBtn.addActionListener(e -> copyResultsTsv(null));
 
-        JButton useHitFiles = new JButton("ヒットしたファイルで再検索");
-        useHitFiles.setToolTipText("ヒットしたファイルのパスを Include(file) にセットします");
+        JButton useHitFiles = new JButton("Search in hit files");
+        useHitFiles.setToolTipText("Set Include(file) to the paths of files with hits");
         useHitFiles.addActionListener(e -> applyHitFilesAsInclude());
         JPanel hitFileRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         hitFileRow.add(useHitFiles);
@@ -389,7 +389,7 @@ public final class SearchSidebar extends JPanel {
         resultsTable.getColumnModel().getColumn(2).setPreferredWidth(56);
         resultsTable.getColumnModel().getColumn(2).setMaxWidth(72);
         resultsTable.getColumnModel().getColumn(3).setPreferredWidth(140);
-        resultsTable.setToolTipText("クリックでファイルを開く。Ctrl+C で選択行を TSV コピー");
+        resultsTable.setToolTipText("Click to open file. Ctrl+C copies selected rows as TSV");
         resultsTable.getSelectionModel().addListSelectionListener(e -> {
             if (e.getValueIsAdjusting()) {
                 return;
@@ -415,7 +415,7 @@ public final class SearchSidebar extends JPanel {
             }
         });
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem copy = new JMenuItem("TSV形式でコピー");
+        JMenuItem copy = new JMenuItem("Copy as TSV");
         copy.addActionListener(e -> copyResultsTsv(null));
         menu.add(copy);
         resultsTable.setComponentPopupMenu(menu);
@@ -451,7 +451,7 @@ public final class SearchSidebar extends JPanel {
         }
         Toolkit.getDefaultToolkit().getSystemClipboard()
                 .setContents(new StringSelection(out.toString()), null);
-        summary.setText("TSVをコピーしました（" + count + " 行）");
+        summary.setText("Copied TSV (" + count + " rows)");
     }
 
     private static String tsvCell(Object value) {
@@ -554,8 +554,8 @@ public final class SearchSidebar extends JPanel {
         Path current = workspaceRoot.get();
         String value = ProjectLabels.display(current);
         if (value.isBlank()) {
-            projectNameLabel.setText("プロジェクト未選択");
-            projectNameLabel.setToolTipText("プロジェクトタブでプロジェクトを開いてください");
+            projectNameLabel.setText("No project selected");
+            projectNameLabel.setToolTipText("Open a project in the Project tab");
         } else {
             projectNameLabel.setText(value);
             projectNameLabel.setToolTipText(
@@ -612,7 +612,7 @@ public final class SearchSidebar extends JPanel {
             } else {
                 reloadFilterHistoryModels();
             }
-            summary.setText(clearLabel.replace("をクリア", "をクリアしました"));
+            summary.setText(clearLabel.replace("Clear ", "Cleared "));
         });
         menu.add(clear);
         combo.setComponentPopupMenu(menu);
@@ -671,14 +671,14 @@ public final class SearchSidebar extends JPanel {
             if (open == null || open.path() == null) {
                 stopActiveSearch();
                 clearResults();
-                summary.setText("開いているファイルがありません");
+                summary.setText("No open file");
                 setResultActionsEnabled(false);
                 replaceAllBtn.setEnabled(false);
                 return;
             }
         } else if (root == null) {
             stopActiveSearch();
-            summary.setText("フォルダを開いてください");
+            summary.setText("Open a folder");
             return;
         }
 
@@ -709,8 +709,8 @@ public final class SearchSidebar extends JPanel {
         activeSearch = handle;
         setSearching(true);
         final Path rg = onlyOpen ? null : RipgrepLocator.resolve();
-        runningNote = onlyOpen ? "" : (rg == null ? "Java・ripgrep なし" : "ripgrep");
-        summary.setText(runningNote.isEmpty() ? "検索中…" : "検索中…（" + runningNote + "）");
+        runningNote = onlyOpen ? "" : (rg == null ? "Java · no ripgrep" : "ripgrep");
+        summary.setText(runningNote.isEmpty() ? "Searching…" : "Searching… (" + runningNote + ")");
         onSearched.accept(query);
         clearResultsKeepingHistory();
         lastQuery = query;
@@ -775,7 +775,7 @@ public final class SearchSidebar extends JPanel {
                         return;
                     }
                     snapshotResults();
-                    summary.setText("検索失敗: " + ex.getMessage());
+                    summary.setText("Search failed: " + ex.getMessage());
                     setResultActionsEnabled(!lastGroups.isEmpty());
                     replaceAllBtn.setEnabled(!lastGroups.isEmpty());
                 }
@@ -789,10 +789,10 @@ public final class SearchSidebar extends JPanel {
         int hits = lastGroups.stream().mapToInt(SearchFileGroup::hitCount).sum();
         if (outcome != null && outcome.cancelled()) {
             summary.setText(hits == 0
-                    ? "キャンセルしました"
-                    : "キャンセルしました · " + lastGroups.size() + " ファイル · " + hits + " 件");
+                    ? "Cancelled"
+                    : "Cancelled · " + lastGroups.size() + " files · " + hits + " results");
         } else if (outcome != null && outcome.error() != null) {
-            summary.setText("検索失敗: " + outcome.error());
+            summary.setText("Search failed: " + outcome.error());
         } else {
             String suffix = outcome == null ? null : outcome.summarySuffix();
             summary.setText(resultSummary(lastGroups.size(), hits, suffix));
@@ -812,17 +812,17 @@ public final class SearchSidebar extends JPanel {
                 hits += group.hitCount();
             }
         }
-        String text = "検索中… " + rootNode.getChildCount() + " ファイル · " + hits + " 件";
+        String text = "Searching… " + rootNode.getChildCount() + " files · " + hits + " results";
         if (runningNote != null && !runningNote.isEmpty()) {
-            text += "（" + runningNote + "）";
+            text += " (" + runningNote + ")";
         }
         summary.setText(text);
     }
 
     private static String resultSummary(int files, int hits, String suffix) {
-        String text = files + " ファイル · " + hits + " 件";
+        String text = files + " files · " + hits + " results";
         if (suffix != null && !suffix.isBlank()) {
-            text += "（" + suffix + "）";
+            text += " (" + suffix + ")";
         }
         return text;
     }
@@ -945,8 +945,8 @@ public final class SearchSidebar extends JPanel {
         snapshotResults();
         int hits = lastGroups.stream().mapToInt(SearchFileGroup::hitCount).sum();
         summary.setText(hits == 0
-                ? "キャンセルしました"
-                : "キャンセルしました · " + lastGroups.size() + " ファイル · " + hits + " 件");
+                ? "Cancelled"
+                : "Cancelled · " + lastGroups.size() + " files · " + hits + " results");
         setResultActionsEnabled(!lastGroups.isEmpty());
         replaceAllBtn.setEnabled(!lastGroups.isEmpty());
     }
@@ -970,7 +970,7 @@ public final class SearchSidebar extends JPanel {
 
     private void applyHitFilesAsInclude() {
         if (lastGroups.isEmpty()) {
-            summary.setText("ヒットしたファイルがありません");
+            summary.setText("No hit files");
             return;
         }
         Path root = resolveSearchRoot();
@@ -987,7 +987,7 @@ public final class SearchSidebar extends JPanel {
             count++;
         }
         includeFileField.getEditor().setItem(value.toString());
-        summary.setText(count + " ファイルを Include(file) に設定しました");
+        summary.setText("Set " + count + " files in Include(file)");
     }
 
     private static String includePattern(Path root, Path file) {
@@ -1006,30 +1006,29 @@ public final class SearchSidebar extends JPanel {
 
     private void runReplaceAll() {
         if (lastGroups.isEmpty() || lastQuery.isEmpty()) {
-            summary.setText("先に検索してください");
+            summary.setText("Search first");
             return;
         }
         Path root = resolveSearchRoot();
         if (root == null) {
-            summary.setText("フォルダを開いてください");
+            summary.setText("Open a folder");
             return;
         }
 
         int hits = lastGroups.stream().mapToInt(SearchFileGroup::hitCount).sum();
         String replacement = replaceField.getText();
         StringBuilder confirm = new StringBuilder();
-        confirm.append(lastGroups.size()).append(" ファイル / ").append(hits).append(" 件を\n")
-                .append("「").append(truncateLine(lastQuery, 40)).append("」→「")
-                .append(truncateLine(replacement, 40)).append("」\n")
-                .append("に置換しますか？");
-        // Git 管理下なら Discard 等で戻せるので警告文は出さない
+        confirm.append("Replace ").append(hits).append(" results in ").append(lastGroups.size()).append(" files?\n")
+                .append("'").append(truncateLine(lastQuery, 40)).append("' → '")
+                .append(truncateLine(replacement, 40)).append("'");
+        // Skip undo warning when under Git (Discard etc. can revert)
         if (!isUnderGit(root)) {
-            confirm.append("\n（元に戻す操作はありません）");
+            confirm.append("\n(This cannot be undone)");
         }
         int choice = JOptionPane.showConfirmDialog(
                 this,
                 confirm.toString(),
-                "すべて置換",
+                "Replace All",
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.WARNING_MESSAGE
         );
@@ -1044,7 +1043,7 @@ public final class SearchSidebar extends JPanel {
         String query = lastQuery;
 
         replaceAllBtn.setEnabled(false);
-        summary.setText("置換中…");
+        summary.setText("Replacing…");
 
         new SwingWorker<ReplaceResult, Void>() {
             @Override
@@ -1057,18 +1056,18 @@ public final class SearchSidebar extends JPanel {
                 try {
                     ReplaceResult result = get();
                     onReplaced.accept(result);
-                    summary.setText(result.filesChanged() + " ファイル / "
-                            + result.replacements() + " 件を置換しました");
+                    summary.setText("Replaced " + result.replacements() + " results in "
+                            + result.filesChanged() + " files");
                     if (result.replacements() > 0) {
                         runSearch();
                     } else {
                         replaceAllBtn.setEnabled(!lastGroups.isEmpty());
                     }
                 } catch (Exception ex) {
-                    summary.setText("置換失敗: " + ex.getMessage());
+                    summary.setText("Replace failed: " + ex.getMessage());
                     replaceAllBtn.setEnabled(!lastGroups.isEmpty());
                     JOptionPane.showMessageDialog(SearchSidebar.this,
-                            ex.getMessage(), "すべて置換", JOptionPane.ERROR_MESSAGE);
+                            ex.getMessage(), "Replace All", JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();
@@ -1462,7 +1461,7 @@ public final class SearchSidebar extends JPanel {
     }
 
     private final class ResultTableModel extends AbstractTableModel {
-        private final String[] columns = {"No", "ファイル", "行", "ヒット文字列", "テキスト"};
+        private final String[] columns = {"No", "File", "Line", "Match", "Text"};
         private final List<SearchMatch> rows = new ArrayList<>();
 
         void add(SearchMatch match) {

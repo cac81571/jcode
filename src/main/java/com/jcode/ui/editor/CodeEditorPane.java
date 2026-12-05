@@ -356,7 +356,7 @@ public final class CodeEditorPane {
         textArea.setCurrentLineHighlightColor(dark ? new Color(32, 104, 136) : RowSelection.BACKGROUND);
     }
 
-    /** Swing only breaks lines on LF. A leftover CR is invisible here and becomes an extra line in Sakura. */
+    /** Swing only breaks lines on LF. A leftover CR is invisible here and becomes an extra line in external editors. */
     private void installNewlineFilter() {
         if (textArea.getDocument() instanceof AbstractDocument document) {
             document.setDocumentFilter(new DocumentFilter() {

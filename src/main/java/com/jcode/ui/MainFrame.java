@@ -6,7 +6,6 @@ import com.jcode.service.OpenEditorsSession;
 import com.jcode.service.ProjectCatalog;
 import com.jcode.service.RecentItems;
 import com.jcode.service.RipgrepLocator;
-import com.jcode.service.SakuraLauncher;
 import com.jcode.service.SearchService;
 import com.jcode.service.WorkspaceFiles;
 import com.jcode.ui.editor.CodeEditorPane;
@@ -198,7 +197,7 @@ public final class MainFrame extends JFrame {
         fileTree.setRoot(null);
         searchTabs.refreshProjectLabels();
         setTitle("jcode");
-        statusBar.setLeft("フォルダを開いてください");
+        statusBar.setLeft("Please open a folder");
         refreshRecentMenu();
         reconnectGit();
     }
@@ -208,8 +207,8 @@ public final class MainFrame extends JFrame {
     }
 
     private void buildLayout() {
-        activityBar.addTab("エクスプローラー", fileTree);
-        activityBar.addTab("検索", searchTabs);
+        activityBar.addTab("Explorer", fileTree);
+        activityBar.addTab("Search", searchTabs);
         activityBar.addTab("Git", gitPanel);
         activityBar.setPreferredSize(new Dimension(SIDEBAR_WIDTH, 600));
         activityBar.setMinimumSize(new Dimension(SIDEBAR_MIN_WIDTH, 200));
@@ -346,58 +345,56 @@ public final class MainFrame extends JFrame {
     private void buildMenu() {
         JMenuBar bar = new JMenuBar();
 
-        JMenu file = new JMenu("ファイル");
-        file.add(item("フォルダを開く…", KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> openFolder()));
-        file.add(item("ファイルを開く…", KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK), e -> openFileDialog()));
-        file.add(item("ファイルへ移動…", KeyStroke.getKeyStroke(KeyEvent.VK_P, InputEvent.CTRL_DOWN_MASK), e -> showQuickOpen()));
-        recentMenu = new JMenu("最近使った項目");
+        JMenu file = new JMenu("File");
+        file.add(item("Open Folder…", KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> openFolder()));
+        file.add(item("Open File…", KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK), e -> openFileDialog()));
+        file.add(item("Go to File…", KeyStroke.getKeyStroke(KeyEvent.VK_P, InputEvent.CTRL_DOWN_MASK), e -> showQuickOpen()));
+        recentMenu = new JMenu("Recent");
         file.add(recentMenu);
         refreshRecentMenu();
         file.addSeparator();
-        file.add(item("外部エディタで開く", KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.ALT_DOWN_MASK), e -> openInExternalEditor()));
-        file.add(item("サクラエディタで開く", KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.ALT_DOWN_MASK), e -> openInSakura()));
-        file.add(item("サクラエディタのパスを設定…", null, e -> configureSakuraPath()));
-        file.add(item("ripgrep のパスを設定…", null, e -> configureRipgrepPath()));
+        file.add(item("Open in External Editor", KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.ALT_DOWN_MASK), e -> openInExternalEditor()));
+        file.add(item("Configure ripgrep Path…", null, e -> configureRipgrepPath()));
         file.addSeparator();
-        file.add(item("保存", KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK), e -> save()));
-        file.add(item("すべて保存", KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> saveAll()));
-        file.add(item("エディタを閉じる", KeyStroke.getKeyStroke(KeyEvent.VK_W, InputEvent.CTRL_DOWN_MASK), e -> editors.closeActive()));
+        file.add(item("Save", KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK), e -> save()));
+        file.add(item("Save All", KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> saveAll()));
+        file.add(item("Close Editor", KeyStroke.getKeyStroke(KeyEvent.VK_W, InputEvent.CTRL_DOWN_MASK), e -> editors.closeActive()));
         file.addSeparator();
-        file.add(item("終了", KeyStroke.getKeyStroke(KeyEvent.VK_Q, InputEvent.CTRL_DOWN_MASK), e -> exit()));
+        file.add(item("Exit", KeyStroke.getKeyStroke(KeyEvent.VK_Q, InputEvent.CTRL_DOWN_MASK), e -> exit()));
 
-        JMenu edit = new JMenu("編集");
-        edit.add(item("検索", KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK), e -> findReplaceBar.showFind()));
-        edit.add(item("置換", KeyStroke.getKeyStroke(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK), e -> findReplaceBar.showReplace()));
-        edit.add(item("ファイル横断検索", KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> {
+        JMenu edit = new JMenu("Edit");
+        edit.add(item("Find", KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK), e -> findReplaceBar.showFind()));
+        edit.add(item("Replace", KeyStroke.getKeyStroke(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK), e -> findReplaceBar.showReplace()));
+        edit.add(item("Search in Files", KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> {
             activityBar.setSelectedComponent(searchTabs);
             searchTabs.focusSearch();
         }));
-        edit.add(item("検索の対象拡張子…", null, e -> {
+        edit.add(item("Search File Extensions…", null, e -> {
             if (SearchExtensionsDialog.show(this)) {
-                statusBar.setLeft("検索の対象拡張子を保存しました");
+                statusBar.setLeft("Search extensions saved");
             }
         }));
 
-        JMenu view = new JMenu("表示");
-        view.add(item("エクスプローラー", KeyStroke.getKeyStroke(KeyEvent.VK_E, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> activityBar.setSelectedComponent(fileTree)));
-        view.add(item("検索", null, e -> {
+        JMenu view = new JMenu("View");
+        view.add(item("Explorer", KeyStroke.getKeyStroke(KeyEvent.VK_E, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> activityBar.setSelectedComponent(fileTree)));
+        view.add(item("Search", null, e -> {
             activityBar.setSelectedComponent(searchTabs);
             searchTabs.focusSearch();
         }));
-        view.add(item("新しい検索", null, e -> {
+        view.add(item("New Search", null, e -> {
             activityBar.setSelectedComponent(searchTabs);
             searchTabs.addSearch();
         }));
-        view.add(item("ソース管理", KeyStroke.getKeyStroke(KeyEvent.VK_G, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> {
+        view.add(item("Source Control", KeyStroke.getKeyStroke(KeyEvent.VK_G, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> {
             activityBar.setSelectedComponent(gitPanel);
             gitPanel.refresh();
         }));
-        view.add(item("エクスプローラーを更新", KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> fileTree.refresh()));
+        view.add(item("Refresh Explorer", KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> fileTree.refresh()));
         view.addSeparator();
 
-        JMenu theme = new JMenu("テーマ");
-        JRadioButtonMenuItem darkItem = new JRadioButtonMenuItem("ダーク", ThemeManager.isDark());
-        JRadioButtonMenuItem lightItem = new JRadioButtonMenuItem("ライト", !ThemeManager.isDark());
+        JMenu theme = new JMenu("Theme");
+        JRadioButtonMenuItem darkItem = new JRadioButtonMenuItem("Dark", ThemeManager.isDark());
+        JRadioButtonMenuItem lightItem = new JRadioButtonMenuItem("Light", !ThemeManager.isDark());
         ButtonGroup themeGroup = new ButtonGroup();
         themeGroup.add(darkItem);
         themeGroup.add(lightItem);
@@ -406,7 +403,7 @@ public final class MainFrame extends JFrame {
         theme.add(darkItem);
         theme.add(lightItem);
         theme.addSeparator();
-        theme.add(item("ダーク / ライト切替", KeyStroke.getKeyStroke(KeyEvent.VK_F10, 0), e -> {
+        theme.add(item("Toggle Dark / Light", KeyStroke.getKeyStroke(KeyEvent.VK_F10, 0), e -> {
             ThemeManager.toggle();
             darkItem.setSelected(ThemeManager.isDark());
             lightItem.setSelected(!ThemeManager.isDark());
@@ -417,16 +414,16 @@ public final class MainFrame extends JFrame {
             darkItem.setSelected(ThemeManager.isDark());
             lightItem.setSelected(!ThemeManager.isDark());
             editors.applyThemeToAll();
-            statusBar.setLeft(ThemeManager.isDark() ? "テーマ: ダーク" : "テーマ: ライト");
+            statusBar.setLeft(ThemeManager.isDark() ? "Theme: Dark" : "Theme: Light");
         });
 
         JMenu git = new JMenu("Git");
-        git.add(item("更新", null, e -> gitPanel.refresh()));
-        git.add(item("リポジトリを初期化", null, e -> initGit()));
+        git.add(item("Refresh", null, e -> gitPanel.refresh()));
+        git.add(item("Initialize Repository", null, e -> initGit()));
         git.addSeparator();
-        git.add(item("作業ツリーのパッチを作成…", null, e -> gitPanel.createBinaryPatchWorktree()));
-        git.add(item("ステージ済みのパッチを作成…", null, e -> gitPanel.createBinaryPatchStaged()));
-        git.add(item("コミット範囲のパッチを作成…", null, e -> gitPanel.createBinaryPatchRange()));
+        git.add(item("Create Worktree Patch…", null, e -> gitPanel.createBinaryPatchWorktree()));
+        git.add(item("Create Staged Patch…", null, e -> gitPanel.createBinaryPatchStaged()));
+        git.add(item("Create Commit-Range Patch…", null, e -> gitPanel.createBinaryPatchRange()));
 
         bar.add(file);
         bar.add(edit);
@@ -489,11 +486,11 @@ public final class MainFrame extends JFrame {
                         request.wholeWord(),
                         request.regex()
                 );
-                statusBar.setLeft("検索結果をテキストで表示（ヒット箇所をハイライト）");
+                statusBar.setLeft("Showing search results as text (matches highlighted)");
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this,
-                        "検索結果の表示に失敗しました:\n" + ex.getMessage(),
-                        "エディタで開く", JOptionPane.ERROR_MESSAGE);
+                        "Failed to show search results:\n" + ex.getMessage(),
+                        "Open in Editor", JOptionPane.ERROR_MESSAGE);
             }
         });
         searchTabs.setOnOpenTable(request -> {
@@ -508,14 +505,14 @@ public final class MainFrame extends JFrame {
                     request.wholeWord(),
                     request.regex(),
                     this::openSearchTableRow);
-            statusBar.setLeft("検索結果をテーブルで表示");
+            statusBar.setLeft("Showing search results as table");
         });
         searchTabs.setOnReplaced(result -> {
             editors.reloadFromDisk(result.changedFiles());
             fileTree.refresh();
             gitPanel.refresh();
-            statusBar.setLeft(result.filesChanged() + " ファイル / "
-                    + result.replacements() + " 件を置換しました");
+            statusBar.setLeft("Replaced " + result.replacements() + " occurrences in "
+                    + result.filesChanged() + " files");
         });
         gitPanel.setOnOpenFile(this::openFile);
         gitPanel.setOnShowDiff((texts, staged) -> {
@@ -616,8 +613,8 @@ public final class MainFrame extends JFrame {
 
     private void showQuickOpen(Path project) {
         if (project == null || !Files.isDirectory(project)) {
-            JOptionPane.showMessageDialog(this, "先にフォルダを開いてください。",
-                    "ファイルを開く", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Please open a folder first.",
+                    "Open File", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         activityBar.setSelectedComponent(fileTree);
@@ -687,7 +684,7 @@ public final class MainFrame extends JFrame {
             editors.activate(lastOpened);
             fileTree.highlightOpenEditor(lastOpened);
         }
-        statusBar.setLeft("FileSet: " + opened + " ファイルを開きました");
+        statusBar.setLeft("FileSet: opened " + opened + " files");
     }
 
     private void searchInDirectory(Path dir) {
@@ -708,15 +705,15 @@ public final class MainFrame extends JFrame {
         }
         if (gitService == null || !gitService.isRepository()) {
             JOptionPane.showMessageDialog(this,
-                    "Git リポジトリがありません。",
-                    "変更履歴",
+                    "No Git repository.",
+                    "File History",
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         if (gitService.toRepoRelativePath(path) == null) {
             JOptionPane.showMessageDialog(this,
-                    "このファイルはリポジトリ外です。",
-                    "変更履歴",
+                    "This file is outside the repository.",
+                    "File History",
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -735,11 +732,11 @@ public final class MainFrame extends JFrame {
             return;
         }
         if (gitService == null || !gitService.isRepository()) {
-            fileHistoryPanel.showUnavailable(path, "Git リポジトリがありません");
+            fileHistoryPanel.showUnavailable(path, "No Git repository");
             return;
         }
         if (gitService.toRepoRelativePath(path) == null) {
-            fileHistoryPanel.showUnavailable(path, "リポジトリ外のファイル");
+            fileHistoryPanel.showUnavailable(path, "File is outside the repository");
             return;
         }
         fileHistoryPanel.showFile(gitService, path, false);
@@ -829,7 +826,7 @@ public final class MainFrame extends JFrame {
         outlineGeneration++;
         CodeEditorPane editor = editors.getActiveEditor();
         if (editor == null || editor.isVirtual()) {
-            javaOutlinePanel.showMessage("ファイルを開いてください");
+            javaOutlinePanel.showMessage("Open a file");
             return;
         }
         showOutlineFor(editor.getFile(), editor.getText());
@@ -843,7 +840,7 @@ public final class MainFrame extends JFrame {
         String name = path.getFileName() == null ? "" : path.getFileName().toString();
         if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".java")) {
             outlineGeneration++;
-            javaOutlinePanel.showMessage("Java ファイルではありません");
+            javaOutlinePanel.showMessage("Not a Java file");
             return;
         }
         CodeEditorPane open = editors.findOpen(path);
@@ -872,7 +869,7 @@ public final class MainFrame extends JFrame {
                 try {
                     showOutlineFor(path, get());
                 } catch (Exception ignored) {
-                    javaOutlinePanel.showMessage("アウトラインを表示できません");
+                    javaOutlinePanel.showMessage("Unable to show outline");
                 }
             }
         }.execute();
@@ -886,39 +883,17 @@ public final class MainFrame extends JFrame {
     private void openInExternalEditor() {
         Path path = activeDiskFile();
         if (path == null) {
-            JOptionPane.showMessageDialog(this, "開いているファイルがありません。",
-                    "外部エディタで開く", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this, "No file is open.",
+                    "Open in External Editor", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         try {
             ExternalOpener.open(path);
-            statusBar.setLeft("外部アプリで開きました: " + path.getFileName());
+            statusBar.setLeft("Opened in external app: " + path.getFileName());
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(this,
-                    "外部アプリで開けませんでした:\n" + ex.getMessage(),
-                    "外部エディタで開く", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    private void openInSakura() {
-        Path path = activeDiskFile();
-        if (path == null) {
-            JOptionPane.showMessageDialog(this, "開いているファイルがありません。",
-                    "サクラエディタで開く", JOptionPane.INFORMATION_MESSAGE);
-            return;
-        }
-        try {
-            SakuraLauncher.open(path);
-            statusBar.setLeft("サクラエディタで開きました: " + path.getFileName());
-        } catch (IOException ex) {
-            int choice = JOptionPane.showConfirmDialog(this,
-                    ex.getMessage() + "\n\nsakura.exe の場所を設定しますか？",
-                    "サクラエディタで開く",
-                    JOptionPane.YES_NO_OPTION,
-                    JOptionPane.WARNING_MESSAGE);
-            if (choice == JOptionPane.YES_OPTION) {
-                configureSakuraPath();
-            }
+                    "Could not open in external app:\n" + ex.getMessage(),
+                    "Open in External Editor", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -931,51 +906,24 @@ public final class MainFrame extends JFrame {
         return Files.isRegularFile(path) ? path : null;
     }
 
-    private void configureSakuraPath() {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("sakura.exe を選択");
-        chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
-        Path current = SakuraLauncher.resolveExecutable();
-        if (current != null) {
-            chooser.setSelectedFile(current.toFile());
-            chooser.setCurrentDirectory(current.getParent().toFile());
-        } else {
-            Path guess = Path.of("C:\\Program Files (x86)\\sakura");
-            if (Files.isDirectory(guess)) {
-                chooser.setCurrentDirectory(guess.toFile());
-            }
-        }
-        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("sakura.exe", "exe"));
-        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
-            return;
-        }
-        Path selected = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
-        if (!Files.isRegularFile(selected)) {
-            JOptionPane.showMessageDialog(this, "有効なファイルを選んでください。",
-                    "サクラエディタのパス", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        SakuraLauncher.setConfiguredPath(selected.toString());
-        statusBar.setLeft("サクラエディタ: " + selected);
-    }
-
     private void configureRipgrepPath() {
         Path found = RipgrepLocator.resolve();
         String configured = RipgrepLocator.configuredPath();
         StringBuilder message = new StringBuilder();
-        message.append("ファイル横断検索で使う ripgrep を指定します（同梱しません）。\n");
-        message.append("未設定のときは、jar / 作業フォルダの隣、その次に PATH 上の rg を探します。\n");        message.append("見つからない場合は従来の Java 検索に戻ります。\n\n");
-        message.append("現在: ").append(found == null ? "見つかりません" : found.toString());
+        message.append("Choose ripgrep for Search in Files (not bundled).\n");
+        message.append("If unset, looks next to the jar / working folder, then on PATH.\n");
+        message.append("If not found, falls back to the built-in Java search.\n\n");
+        message.append("Current: ").append(found == null ? "not found" : found.toString());
         if (!configured.isBlank()) {
-            message.append("\n設定値: ").append(configured);
+            message.append("\nConfigured: ").append(configured);
         }
         Object[] options = configured.isBlank()
-                ? new Object[]{"ファイルを選択…", "キャンセル"}
-                : new Object[]{"ファイルを選択…", "設定をクリア", "キャンセル"};
+                ? new Object[]{"Select File…", "Cancel"}
+                : new Object[]{"Select File…", "Clear Setting", "Cancel"};
         int choice = JOptionPane.showOptionDialog(
                 this,
                 message.toString(),
-                "ripgrep のパス",
+                "ripgrep Path",
                 JOptionPane.DEFAULT_OPTION,
                 JOptionPane.PLAIN_MESSAGE,
                 null,
@@ -986,13 +934,13 @@ public final class MainFrame extends JFrame {
             chooseRipgrepExecutable();
         } else if (choice == 1 && !configured.isBlank()) {
             RipgrepLocator.setConfiguredPath(null);
-            statusBar.setLeft("ripgrep の設定パスをクリアしました");
+            statusBar.setLeft("Cleared configured ripgrep path");
         }
     }
 
     private void chooseRipgrepExecutable() {
         JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle(RipgrepLocator.isWindowsOs() ? "rg.exe を選択" : "rg を選択");
+        chooser.setDialogTitle(RipgrepLocator.isWindowsOs() ? "Select rg.exe" : "Select rg");
         chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
         Path current = RipgrepLocator.resolve();
         if (current != null) {
@@ -1009,8 +957,8 @@ public final class MainFrame extends JFrame {
         }
         Path selected = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
         if (!Files.isRegularFile(selected)) {
-            JOptionPane.showMessageDialog(this, "有効なファイルを選んでください。",
-                    "ripgrep のパス", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Please select a valid file.",
+                    "ripgrep Path", JOptionPane.WARNING_MESSAGE);
             return;
         }
         RipgrepLocator.setConfiguredPath(selected.toString());
@@ -1028,14 +976,14 @@ public final class MainFrame extends JFrame {
         List<Path> files = RecentItems.files();
 
         if (folders.isEmpty() && files.isEmpty()) {
-            JMenuItem empty = new JMenuItem("(履歴なし)");
+            JMenuItem empty = new JMenuItem("(No recent items)");
             empty.setEnabled(false);
             recentMenu.add(empty);
             return;
         }
 
         if (!folders.isEmpty()) {
-            JMenuItem header = new JMenuItem("フォルダ");
+            JMenuItem header = new JMenuItem("Folders");
             header.setEnabled(false);
             recentMenu.add(header);
             for (Path folder : folders) {
@@ -1050,7 +998,7 @@ public final class MainFrame extends JFrame {
             if (!folders.isEmpty()) {
                 recentMenu.addSeparator();
             }
-            JMenuItem header = new JMenuItem("ファイル");
+            JMenuItem header = new JMenuItem("Files");
             header.setEnabled(false);
             recentMenu.add(header);
             for (Path file : files) {
@@ -1062,17 +1010,17 @@ public final class MainFrame extends JFrame {
         }
 
         recentMenu.addSeparator();
-        recentMenu.add(item("履歴をクリア", null, e -> {
+        recentMenu.add(item("Clear Recent", null, e -> {
             RecentItems.clear();
             refreshRecentMenu();
-            statusBar.setLeft("最近使った項目をクリアしました");
+            statusBar.setLeft("Recent items cleared");
         }));
     }
 
     private void openRecentFolder(Path folder) {
         if (!Files.isDirectory(folder)) {
-            JOptionPane.showMessageDialog(this, "フォルダが見つかりません:\n" + folder,
-                    "最近使った項目", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Folder not found:\n" + folder,
+                    "Recent", JOptionPane.WARNING_MESSAGE);
             refreshRecentMenu();
             return;
         }
@@ -1081,8 +1029,8 @@ public final class MainFrame extends JFrame {
 
     private void openRecentFile(Path file) {
         if (!Files.isRegularFile(file)) {
-            JOptionPane.showMessageDialog(this, "ファイルが見つかりません:\n" + file,
-                    "最近使った項目", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "File not found:\n" + file,
+                    "Recent", JOptionPane.WARNING_MESSAGE);
             refreshRecentMenu();
             return;
         }
@@ -1149,7 +1097,7 @@ public final class MainFrame extends JFrame {
             return;
         }
         if (gitService != null && gitService.isRepository()) {
-            JOptionPane.showMessageDialog(this, "すでに Git 管理されています。",
+            JOptionPane.showMessageDialog(this, "Already a Git repository.",
                     "Git Init", JOptionPane.INFORMATION_MESSAGE);
             return;
         }

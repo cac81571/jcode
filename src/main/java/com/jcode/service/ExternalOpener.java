@@ -16,11 +16,11 @@ public final class ExternalOpener {
 
     public static void open(Path path) throws IOException {
         if (path == null) {
-            throw new IOException("パスが指定されていません");
+            throw new IOException("No path specified");
         }
         Path absolute = path.toAbsolutePath().normalize();
         if (!Files.exists(absolute)) {
-            throw new IOException("見つかりません: " + absolute);
+            throw new IOException("Not found: " + absolute);
         }
         File file = absolute.toFile();
         if (Desktop.isDesktopSupported()) {

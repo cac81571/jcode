@@ -30,9 +30,9 @@ public final class FindReplaceBar extends JPanel {
 
     private final JTextField findField = new JTextField(28);
     private final JTextField replaceField = new JTextField(28);
-    private final JCheckBox matchCase = new JCheckBox("大文字小文字を区別");
-    private final JCheckBox wholeWord = new JCheckBox("単語単位");
-    private final JCheckBox regex = new JCheckBox("正規表現");
+    private final JCheckBox matchCase = new JCheckBox("Match Case");
+    private final JCheckBox wholeWord = new JCheckBox("Whole Word");
+    private final JCheckBox regex = new JCheckBox("Regex");
     private final JLabel status = new JLabel(" ");
     private final Supplier<CodeEditorPane> activeEditor;
 
@@ -41,18 +41,18 @@ public final class FindReplaceBar extends JPanel {
         this.activeEditor = activeEditor;
         setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
 
-        findField.putClientProperty("JTextField.placeholderText", "検索文字列");
-        replaceField.putClientProperty("JTextField.placeholderText", "置換文字列");
+        findField.putClientProperty("JTextField.placeholderText", "Find");
+        replaceField.putClientProperty("JTextField.placeholderText", "Replace");
 
-        JLabel findLabel = new JLabel("検索文字");
-        JLabel replaceLabel = new JLabel("置換文字");
+        JLabel findLabel = new JLabel("Find");
+        JLabel replaceLabel = new JLabel("Replace");
         equalizeLabelWidth(findLabel, replaceLabel);
 
-        JButton findNext = new JButton("次を検索");
-        JButton findPrev = new JButton("前を検索");
-        JButton findAll = new JButton("すべて検索");
-        JButton replace = new JButton("置換");
-        JButton replaceAll = new JButton("すべて置換");
+        JButton findNext = new JButton("Find Next");
+        JButton findPrev = new JButton("Find Previous");
+        JButton findAll = new JButton("Find All");
+        JButton replace = new JButton("Replace");
+        JButton replaceAll = new JButton("Replace All");
         JButton close = new JButton("×");
 
         findNext.addActionListener(e -> find(true));
@@ -146,7 +146,7 @@ public final class FindReplaceBar extends JPanel {
     private void find(boolean forward) {
         CodeEditorPane editor = activeEditor.get();
         if (editor == null) {
-            status.setText("エディタがありません");
+            status.setText("No editor");
             return;
         }
         String query = findField.getText();
@@ -189,13 +189,13 @@ public final class FindReplaceBar extends JPanel {
             }
         }
 
-        status.setText(found ? "見つかりました" : "結果なし");
+        status.setText(found ? "Found" : "No results");
     }
 
     private void findAll() {
         CodeEditorPane editor = activeEditor.get();
         if (editor == null) {
-            status.setText("エディタがありません");
+            status.setText("No editor");
             return;
         }
         String query = findField.getText();
@@ -213,9 +213,9 @@ public final class FindReplaceBar extends JPanel {
         if (count > 0) {
             // Jump to first match
             find(true);
-            status.setText(count + " 件");
+            status.setText(count + " results");
         } else {
-            status.setText("結果なし");
+            status.setText("No results");
         }
     }
 
@@ -240,7 +240,7 @@ public final class FindReplaceBar extends JPanel {
         }
         String query = findField.getText();
         if (query.isEmpty()) {
-            status.setText("検索文字を入力してください");
+            status.setText("Enter a find string");
             return;
         }
         String original = editor.getText();
@@ -250,18 +250,17 @@ public final class FindReplaceBar extends JPanel {
             hits++;
         }
         if (hits == 0) {
-            status.setText("置換対象なし");
+            status.setText("Nothing to replace");
             return;
         }
 
         String replacement = replaceField.getText();
-        String confirm = hits + " 件を\n"
-                + "「" + truncate(query, 40) + "」→「" + truncate(replacement, 40) + "」\n"
-                + "に置換しますか？";
+        String confirm = "Replace " + hits + " occurrences?\n"
+                + "'" + truncate(query, 40) + "' → '" + truncate(replacement, 40) + "'";
         int choice = JOptionPane.showConfirmDialog(
                 this,
                 confirm,
-                "すべて置換",
+                "Replace All",
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.WARNING_MESSAGE
         );
@@ -283,9 +282,9 @@ public final class FindReplaceBar extends JPanel {
             editor.setText(replaced);
             editor.getTextArea().setCaretPosition(Math.min(caret, replaced.length()));
             editor.clearCustomHighlights();
-            status.setText(hits + " 件を置換しました");
+            status.setText("Replaced " + hits + " occurrences");
         } else {
-            status.setText("置換対象なし");
+            status.setText("Nothing to replace");
         }
     }
 

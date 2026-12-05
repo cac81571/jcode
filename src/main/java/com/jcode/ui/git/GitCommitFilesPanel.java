@@ -143,7 +143,7 @@ public final class GitCommitFilesPanel extends JPanel {
                     status.setText(changes.size() + " files");
                     // Do not auto-open the first file's diff — that blocks the EDT on large blobs.
                 } catch (Exception ex) {
-                    status.setText("失敗");
+                    status.setText("Failed");
                     onStatus.accept("Commit files: " + ex.getMessage());
                 }
             }
@@ -158,7 +158,7 @@ public final class GitCommitFilesPanel extends JPanel {
         String commitId = selectedCommitId;
         String path = change.path();
         int gen = loadGeneration.get();
-        onStatus.accept("Diff 読込中… " + path);
+        onStatus.accept("Loading Diff… " + path);
         new SwingWorker<DiffTexts, Void>() {
             @Override
             protected DiffTexts doInBackground() throws Exception {

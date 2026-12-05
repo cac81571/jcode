@@ -52,9 +52,9 @@ public final class DiffViewerPanel extends JPanel {
     private static final char INLINE_CLOSE = '\uE001';
 
     private final JLabel title = new JLabel(" ");
-    private final JButton saveOldBtn = new JButton("変更前を保存");
-    private final JButton saveNewBtn = new JButton("変更後を保存");
-    private final JRadioButton sideBySideBtn = new JRadioButton("左右分割", true);
+    private final JButton saveOldBtn = new JButton("Save Before");
+    private final JButton saveNewBtn = new JButton("Save After");
+    private final JRadioButton sideBySideBtn = new JRadioButton("Side by Side", true);
     private final JRadioButton unifiedBtn = new JRadioButton("Unified");
     private final JSpinner contextSpinner = new JSpinner(new SpinnerNumberModel(3, 0, 20, 1));
     private final JPanel body = new JPanel(new BorderLayout());
@@ -86,13 +86,13 @@ public final class DiffViewerPanel extends JPanel {
         group.add(unifiedBtn);
         sideBySideBtn.addActionListener(e -> setMode(Mode.SIDE_BY_SIDE));
         unifiedBtn.addActionListener(e -> setMode(Mode.UNIFIED));
-        saveOldBtn.setToolTipText("変更前の内容をファイルに保存");
+        saveOldBtn.setToolTipText("Save before contents to a file");
         saveOldBtn.setEnabled(false);
         saveOldBtn.addActionListener(e -> saveSide(true));
-        saveNewBtn.setToolTipText("変更後の内容をファイルに保存");
+        saveNewBtn.setToolTipText("Save after contents to a file");
         saveNewBtn.setEnabled(false);
         saveNewBtn.addActionListener(e -> saveSide(false));
-        contextSpinner.setToolTipText("変更箇所の前後に残す行数");
+        contextSpinner.setToolTipText("Context lines around each change");
         ((JSpinner.DefaultEditor) contextSpinner.getEditor()).getTextField().setColumns(2);
         contextSpinner.addChangeListener(e -> {
             if (current != null) {
@@ -105,9 +105,9 @@ public final class DiffViewerPanel extends JPanel {
         JPanel modes = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         modes.add(saveOldBtn);
         modes.add(saveNewBtn);
-        modes.add(new JLabel("前後"));
+        modes.add(new JLabel("Context"));
         modes.add(contextSpinner);
-        modes.add(new JLabel("行"));
+        modes.add(new JLabel("lines"));
         modes.add(sideBySideBtn);
         modes.add(unifiedBtn);
         toolbar.add(modes, BorderLayout.EAST);
@@ -178,14 +178,14 @@ public final class DiffViewerPanel extends JPanel {
         if (current == null) {
             return;
         }
-        String titleText = old ? "変更前を保存" : "変更後を保存";
+        String titleText = old ? "Save Before" : "Save After";
         String text = old ? current.oldText() : current.newText();
         if (text == null) {
             text = "";
         }
         if (text.startsWith("[binary or too large")) {
             JOptionPane.showMessageDialog(this,
-                    "この内容は表示用の代替テキストです。保存できません。",
+                    "This is placeholder display text and cannot be saved.",
                     titleText, JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -200,7 +200,7 @@ public final class DiffViewerPanel extends JPanel {
         if (Files.exists(out)) {
             int overwrite = JOptionPane.showConfirmDialog(
                     this,
-                    out.getFileName() + " を上書きしますか？",
+                    out.getFileName() + " — overwrite?",
                     titleText,
                     JOptionPane.OK_CANCEL_OPTION,
                     JOptionPane.WARNING_MESSAGE
@@ -259,7 +259,7 @@ public final class DiffViewerPanel extends JPanel {
         clearHighlights();
         leftArea.setText("");
         rightArea.setText("");
-        unifiedArea.setText("(diff なし)");
+        unifiedArea.setText("(no diff)");
         body.removeAll();
         if (mode == Mode.SIDE_BY_SIDE) {
             body.add(sideSplit, BorderLayout.CENTER);
@@ -332,8 +332,8 @@ public final class DiffViewerPanel extends JPanel {
         }
 
         if (visible.isEmpty()) {
-            leftArea.setText("(差分なし)");
-            rightArea.setText("(差分なし)");
+            leftArea.setText("(no diff)");
+            rightArea.setText("(no diff)");
         } else {
             leftArea.setText(trimTrailingNewline(left));
             rightArea.setText(trimTrailingNewline(right));
@@ -492,7 +492,7 @@ public final class DiffViewerPanel extends JPanel {
         }
 
         if (visible.isEmpty()) {
-            unifiedArea.setText("(差分なし)");
+            unifiedArea.setText("(no diff)");
         } else {
             unifiedArea.setText(trimTrailingNewline(content));
         }

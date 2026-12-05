@@ -4,7 +4,6 @@ import com.formdev.flatlaf.FlatClientProperties;
 import com.jcode.service.ExternalOpener;
 import com.jcode.service.FileSetStore;
 import com.jcode.service.ProjectCatalog;
-import com.jcode.service.SakuraLauncher;
 import com.jcode.service.SearchHistory;
 import com.jcode.ui.ClipboardPaths;
 import com.jcode.ui.RowSelection;
@@ -89,12 +88,12 @@ public final class FileTreePanel extends JPanel {
     private final JTable projectTable = new JTable(projectTableModel);
     private final FileSetTableModel fileSetTableModel = new FileSetTableModel();
     private final JTable fileSetTable = new JTable(fileSetTableModel);
-    private final JButton browseProjectBtn = new JButton("フォルダを開く…");
-    private final JButton removeProjectBtn = new JButton("削除");
-    private final JButton saveFileSetBtn = new JButton("ファイルセットを保存");
-    private final JButton openFileSetBtn = new JButton("開く");
-    private final JButton renameFileSetBtn = new JButton("名前変更");
-    private final JButton deleteFileSetBtn = new JButton("削除");
+    private final JButton browseProjectBtn = new JButton("Open Folder…");
+    private final JButton removeProjectBtn = new JButton("Remove");
+    private final JButton saveFileSetBtn = new JButton("Save File Set");
+    private final JButton openFileSetBtn = new JButton("Open");
+    private final JButton renameFileSetBtn = new JButton("Rename");
+    private final JButton deleteFileSetBtn = new JButton("Delete");
     private final JTree tree = new JTree();
     private final JTree openEditorsTree = new JTree() {
         @Override
@@ -148,33 +147,33 @@ public final class FileTreePanel extends JPanel {
                 projectFilterField,
                 projectFilterHistory,
                 SearchHistory.Kind.EXPLORER_PROJECT_FILTER,
-                "プロジェクトをフィルタ…",
-                "プロジェクト名・パスで絞り込み。履歴から選択可",
-                "プロジェクトフィルタ履歴をクリア",
+                "Filter projects…",
+                "Filter by project name or path. Select from history",
+                "Clear project filter history",
                 this::rebuildProjectList);
         configureHistoryCombo(
                 fileFilterField,
                 fileFilterHistory,
                 SearchHistory.Kind.EXPLORER_FILE_FILTER,
-                "ファイルをフィルタ…",
-                "ファイル名・パスで絞り込み。履歴から選択可",
-                "ファイルフィルタ履歴をクリア",
+                "Filter files…",
+                "Filter by file name or path. Select from history",
+                "Clear file filter history",
                 this::showTreeFromFullModel);
         configureHistoryCombo(
                 openFilterField,
                 openFilterHistory,
                 SearchHistory.Kind.EXPLORER_OPEN_FILTER,
-                "OpenFiles をフィルタ…",
-                "プロジェクト名・ファイル名・フォルダで絞り込み。履歴から選択可",
-                "OpenFiles フィルタ履歴をクリア",
+                "Filter OpenFiles…",
+                "Filter by project, file name, or folder. Select from history",
+                "Clear OpenFiles filter history",
                 this::rebuildOpenEditorsTree);
         configureHistoryCombo(
                 fileSetFilterField,
                 fileSetFilterHistory,
                 SearchHistory.Kind.EXPLORER_FILESET_FILTER,
-                "FileSet をフィルタ…",
-                "ファイルセット名で絞り込み。履歴から選択可",
-                "FileSet フィルタ履歴をクリア",
+                "Filter FileSet…",
+                "Filter by file set name. Select from history",
+                "Clear FileSet filter history",
                 this::refreshFileSets);
         showLastValue(projectFilterField, SearchHistory.Kind.EXPLORER_PROJECT_FILTER);
         showLastValue(fileFilterField, SearchHistory.Kind.EXPLORER_FILE_FILTER);
@@ -185,8 +184,8 @@ public final class FileTreePanel extends JPanel {
         projectActions.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
         browseProjectBtn.setMargin(new Insets(2, 8, 2, 8));
         removeProjectBtn.setMargin(new Insets(2, 8, 2, 8));
-        browseProjectBtn.setToolTipText("フォルダを選んでプロジェクトとして開く");
-        removeProjectBtn.setToolTipText("選択中のフォルダを一覧から削除");
+        browseProjectBtn.setToolTipText("Choose a folder to open as a project");
+        removeProjectBtn.setToolTipText("Remove selected folder from the list");
         browseProjectBtn.setFocusable(false);
         removeProjectBtn.setFocusable(false);
         browseProjectBtn.addActionListener(e -> onBrowseFolder.run());
@@ -221,7 +220,7 @@ public final class FileTreePanel extends JPanel {
 
         saveFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
         saveFileSetBtn.setFocusable(false);
-        saveFileSetBtn.setToolTipText("表示中の OpenFiles を名前付きファイルセットとして保存");
+        saveFileSetBtn.setToolTipText("Save current OpenFiles as a named file set");
         saveFileSetBtn.addActionListener(e -> saveCurrentFileSet());
         JPanel openActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         openActions.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
@@ -238,9 +237,9 @@ public final class FileTreePanel extends JPanel {
         openFileSetBtn.setFocusable(false);
         renameFileSetBtn.setFocusable(false);
         deleteFileSetBtn.setFocusable(false);
-        openFileSetBtn.setToolTipText("選択したファイルセットのファイルを開く");
-        renameFileSetBtn.setToolTipText("選択したファイルセットの名前を変更");
-        deleteFileSetBtn.setToolTipText("選択したファイルセットを削除");
+        openFileSetBtn.setToolTipText("Open files in the selected file set");
+        renameFileSetBtn.setToolTipText("Rename the selected file set");
+        deleteFileSetBtn.setToolTipText("Delete the selected file set");
         openFileSetBtn.addActionListener(e -> openSelectedFileSet());
         renameFileSetBtn.addActionListener(e -> renameSelectedFileSet());
         deleteFileSetBtn.addActionListener(e -> deleteSelectedFileSet());
@@ -259,8 +258,8 @@ public final class FileTreePanel extends JPanel {
         fileSetTab.add(new JScrollPane(fileSetTable), BorderLayout.CENTER);
         fileSetTab.add(fileSetActions, BorderLayout.SOUTH);
 
-        tabs.addTab("プロジェクト", projectTab);
-        tabs.addTab("ファイル", fileTab);
+        tabs.addTab("Projects", projectTab);
+        tabs.addTab("Files", fileTab);
         tabs.addTab("OpenFiles", openEditorsTab);
         tabs.addTab("FileSet", fileSetTab);
 
@@ -283,8 +282,8 @@ public final class FileTreePanel extends JPanel {
     private void setProjectNameLabel(Path folder) {
         String value = ProjectLabels.display(folder);
         if (value.isBlank()) {
-            projectNameLabel.setText("プロジェクト未選択");
-            projectNameLabel.setToolTipText("プロジェクトタブでプロジェクトを開いてください");
+            projectNameLabel.setText("No project selected");
+            projectNameLabel.setToolTipText("Open a project from the Projects tab");
         } else {
             projectNameLabel.setText(value);
             projectNameLabel.setToolTipText(
@@ -681,8 +680,8 @@ public final class FileTreePanel extends JPanel {
         }
         boolean onlyProjects = selectionIsOnlyOpenProjects();
         String label = onlyProjects
-                ? "すべて閉じる"
-                : files.size() == 1 ? "閉じる" : "閉じる (" + files.size() + ")";
+                ? "Close All"
+                : files.size() == 1 ? "Close" : "Close (" + files.size() + ")";
         JPopupMenu menu = new JPopupMenu();
         JMenuItem close = new JMenuItem(label);
         close.addActionListener(ev -> {
@@ -731,7 +730,7 @@ public final class FileTreePanel extends JPanel {
     private void rebuildOpenEditorsTree() {
         DefaultMutableTreeNode hiddenRoot = new DefaultMutableTreeNode("open-editors");
         if (openEditorFiles.isEmpty()) {
-            hiddenRoot.add(new DefaultMutableTreeNode("開いているファイルはありません"));
+            hiddenRoot.add(new DefaultMutableTreeNode("No open files"));
             openEditorsTree.setModel(new DefaultTreeModel(hiddenRoot));
             return;
         }
@@ -750,7 +749,7 @@ public final class FileTreePanel extends JPanel {
         List<Path> other = new ArrayList<>();
         for (Path file : openEditorFiles) {
             Path project = bestProjectRoot(file, projectRoots);
-            String projectName = project == null ? "その他" : ProjectCatalog.nameOf(project);
+            String projectName = project == null ? "Other" : ProjectCatalog.nameOf(project);
             if (!matchesOpenEditor(file, project, projectName, filter)) {
                 continue;
             }
@@ -772,7 +771,7 @@ public final class FileTreePanel extends JPanel {
         }
         if (!other.isEmpty()) {
             DefaultMutableTreeNode otherNode = new DefaultMutableTreeNode(
-                    new OpenProjectNode(null, "その他"));
+                    new OpenProjectNode(null, "Other"));
             for (Path file : other) {
                 otherNode.add(new DefaultMutableTreeNode(new OpenFileNode(file, openFileLabel(null, file))));
             }
@@ -780,7 +779,7 @@ public final class FileTreePanel extends JPanel {
         }
 
         if (hiddenRoot.getChildCount() == 0) {
-            hiddenRoot.add(new DefaultMutableTreeNode("一致するファイルはありません"));
+            hiddenRoot.add(new DefaultMutableTreeNode("No matching files"));
         }
 
         openEditorsTree.setModel(new DefaultTreeModel(hiddenRoot));
@@ -1001,24 +1000,24 @@ public final class FileTreePanel extends JPanel {
             return;
         }
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem openFiles = new JMenuItem("ファイルタブで開く");
+        JMenuItem openFiles = new JMenuItem("Open in Files tab");
         openFiles.addActionListener(ev -> openSelectedProject());
         menu.add(openFiles);
-        JMenuItem openSearch = new JMenuItem("検索タブで開く");
+        JMenuItem openSearch = new JMenuItem("Open in Search tab");
         openSearch.addActionListener(ev -> openSelectedProjectInSearch());
         menu.add(openSearch);
-        JMenuItem openQuick = new JMenuItem("ファイル選択ダイアログを開く");
+        JMenuItem openQuick = new JMenuItem("Open Quick Open");
         openQuick.addActionListener(ev -> openSelectedProjectQuickOpen());
         menu.add(openQuick);
         menu.addSeparator();
-        JMenuItem rename = new JMenuItem("名前を変更");
+        JMenuItem rename = new JMenuItem("Rename");
         rename.addActionListener(ev -> renameSelectedProject());
         menu.add(rename);
-        JMenuItem explorer = new JMenuItem("エクスプローラーで開く");
+        JMenuItem explorer = new JMenuItem("Reveal in Explorer");
         Path folder = selected.path();
         explorer.addActionListener(ev -> openExternally(folder));
         menu.add(explorer);
-        JMenuItem remove = new JMenuItem("一覧から削除");
+        JMenuItem remove = new JMenuItem("Remove from List");
         remove.addActionListener(ev -> forgetSelectedProject());
         menu.add(remove);
         menu.show(projectTable, e.getX(), e.getY());
@@ -1079,8 +1078,8 @@ public final class FileTreePanel extends JPanel {
         }
         int answer = JOptionPane.showConfirmDialog(
                 this,
-                "一覧から削除しますか？\n" + entry.label() + "\n" + entry.path(),
-                "プロジェクトを削除",
+                "Remove from the list?\n" + entry.label() + "\n" + entry.path(),
+                "Remove Project",
                 JOptionPane.YES_NO_OPTION,
                 JOptionPane.QUESTION_MESSAGE
         );
@@ -1108,15 +1107,15 @@ public final class FileTreePanel extends JPanel {
         if (openEditorFiles.isEmpty()) {
             JOptionPane.showMessageDialog(
                     this,
-                    "保存できるファイルがありません。",
-                    "ファイルセットを保存",
+                    "No files to save.",
+                    "Save File Set",
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         Object input = JOptionPane.showInputDialog(
                 this,
-                "ファイルセット名:",
-                "ファイルセットを保存",
+                "File set name:",
+                "Save File Set",
                 JOptionPane.PLAIN_MESSAGE,
                 null,
                 null,
@@ -1128,16 +1127,16 @@ public final class FileTreePanel extends JPanel {
         if (name.isEmpty()) {
             JOptionPane.showMessageDialog(
                     this,
-                    "名前を入力してください。",
-                    "ファイルセットを保存",
+                    "Please enter a name.",
+                    "Save File Set",
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
         if (FileSetStore.exists(name)) {
             int answer = JOptionPane.showConfirmDialog(
                     this,
-                    "同名のファイルセットがあります。上書きしますか？\n" + name,
-                    "ファイルセットを保存",
+                    "A file set with this name already exists. Overwrite?\n" + name,
+                    "Save File Set",
                     JOptionPane.YES_NO_OPTION,
                     JOptionPane.QUESTION_MESSAGE);
             if (answer != JOptionPane.YES_OPTION) {
@@ -1147,8 +1146,8 @@ public final class FileTreePanel extends JPanel {
         if (!FileSetStore.save(name, openEditorFiles)) {
             JOptionPane.showMessageDialog(
                     this,
-                    "保存に失敗しました。",
-                    "ファイルセットを保存",
+                    "Failed to save.",
+                    "Save File Set",
                     JOptionPane.ERROR_MESSAGE);
             return;
         }
@@ -1176,7 +1175,7 @@ public final class FileTreePanel extends JPanel {
         if (existing.isEmpty()) {
             JOptionPane.showMessageDialog(
                     this,
-                    "存在するファイルがありません。\n" + entry.name(),
+                    "No existing files found.\n" + entry.name(),
                     "FileSet",
                     JOptionPane.INFORMATION_MESSAGE);
             return;
@@ -1191,8 +1190,8 @@ public final class FileTreePanel extends JPanel {
         }
         Object input = JOptionPane.showInputDialog(
                 this,
-                "ファイルセット名:",
-                "名前変更",
+                "File set name:",
+                "Rename",
                 JOptionPane.PLAIN_MESSAGE,
                 null,
                 null,
@@ -1207,8 +1206,8 @@ public final class FileTreePanel extends JPanel {
         if (!FileSetStore.rename(entry.name(), next)) {
             JOptionPane.showMessageDialog(
                     this,
-                    "同じ名前のファイルセットが既にあります。",
-                    "名前変更",
+                    "A file set with this name already exists.",
+                    "Rename",
                     JOptionPane.WARNING_MESSAGE);
             refreshFileSets();
             selectFileSetName(entry.name());
@@ -1225,8 +1224,8 @@ public final class FileTreePanel extends JPanel {
         }
         int answer = JOptionPane.showConfirmDialog(
                 this,
-                "ファイルセットを削除しますか？\n" + entry.name(),
-                "FileSet を削除",
+                "Delete this file set?\n" + entry.name(),
+                "Delete FileSet",
                 JOptionPane.YES_NO_OPTION,
                 JOptionPane.QUESTION_MESSAGE);
         if (answer != JOptionPane.YES_OPTION) {
@@ -1249,13 +1248,13 @@ public final class FileTreePanel extends JPanel {
             return;
         }
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem open = new JMenuItem("開く");
+        JMenuItem open = new JMenuItem("Open");
         open.addActionListener(ev -> openSelectedFileSet());
         menu.add(open);
-        JMenuItem rename = new JMenuItem("名前を変更");
+        JMenuItem rename = new JMenuItem("Rename");
         rename.addActionListener(ev -> renameSelectedFileSet());
         menu.add(rename);
-        JMenuItem remove = new JMenuItem("削除");
+        JMenuItem remove = new JMenuItem("Delete");
         remove.addActionListener(ev -> deleteSelectedFileSet());
         menu.add(remove);
         menu.show(fileSetTable, e.getX(), e.getY());
@@ -1301,41 +1300,38 @@ public final class FileTreePanel extends JPanel {
         boolean isDir = Files.isDirectory(selected);
         TreePath selection = tree.getSelectionPath();
 
-        JMenuItem external = new JMenuItem(isFile ? "外部エディタで開く" : "エクスプローラーで開く");
+        JMenuItem external = new JMenuItem(isFile ? "Open in External Editor" : "Reveal in Explorer");
         external.addActionListener(e -> openExternally(selected));
         menu.add(external);
 
         if (isFile) {
-            JMenuItem sakura = new JMenuItem("サクラエディタで開く");
-            sakura.addActionListener(e -> openInSakura(selected));
-            menu.add(sakura);
-            JMenuItem history = new JMenuItem("変更履歴…");
+            JMenuItem history = new JMenuItem("File History…");
             history.addActionListener(e -> onShowFileHistory.accept(selected));
             menu.add(history);
         }
 
         if (isDir) {
-            JMenuItem searchHere = new JMenuItem("このフォルダを検索");
+            JMenuItem searchHere = new JMenuItem("Search this folder");
             searchHere.addActionListener(e -> onSearchDirectory.accept(selected));
             menu.add(searchHere);
         }
 
         if (isDir && selection != null) {
             menu.addSeparator();
-            JMenuItem expandAll = new JMenuItem("配下をすべて展開");
+            JMenuItem expandAll = new JMenuItem("Expand All");
             expandAll.addActionListener(e -> expandAllUnder(selection));
             menu.add(expandAll);
-            JMenuItem collapseChildren = new JMenuItem("直下のフォルダを折りたたむ");
+            JMenuItem collapseChildren = new JMenuItem("Collapse Child Folders");
             collapseChildren.addActionListener(e -> collapseImmediateChildFolders(selection));
             menu.add(collapseChildren);
         }
 
         menu.addSeparator();
-        JMenuItem copyName = new JMenuItem("ファイル名をコピー");
+        JMenuItem copyName = new JMenuItem("Copy File Name");
         copyName.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK));
         copyName.addActionListener(e -> ClipboardPaths.copyFileName(selected));
         menu.add(copyName);
-        JMenuItem copyPath = new JMenuItem("パスをコピー");
+        JMenuItem copyPath = new JMenuItem("Copy Path");
         copyPath.setAccelerator(KeyStroke.getKeyStroke(
                 KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK));
         copyPath.addActionListener(e -> ClipboardPaths.copyAbsolutePath(selected));
@@ -1384,18 +1380,8 @@ public final class FileTreePanel extends JPanel {
             ExternalOpener.open(path);
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(this,
-                    "外部アプリで開けませんでした:\n" + ex.getMessage(),
-                    "外部エディタで開く", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    private void openInSakura(Path path) {
-        try {
-            SakuraLauncher.open(path);
-        } catch (IOException ex) {
-            JOptionPane.showMessageDialog(this,
-                    ex.getMessage(),
-                    "サクラエディタで開く", JOptionPane.ERROR_MESSAGE);
+                    "Could not open with external app:\n" + ex.getMessage(),
+                    "Open in External Editor", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -1565,8 +1551,8 @@ public final class FileTreePanel extends JPanel {
         }
         Object input = JOptionPane.showInputDialog(
                 this,
-                "プロジェクト名:",
-                "名前の変更",
+                "Project name:",
+                "Rename",
                 JOptionPane.PLAIN_MESSAGE,
                 null,
                 null,
@@ -1584,8 +1570,8 @@ public final class FileTreePanel extends JPanel {
         if (!ProjectCatalog.rename(path, newName)) {
             JOptionPane.showMessageDialog(
                     this,
-                    "同じプロジェクト名が既に使われています。",
-                    "名前の変更",
+                    "A project with this name already exists.",
+                    "Rename",
                     JOptionPane.WARNING_MESSAGE);
             refreshProjects(root);
             selectProjectPath(path);
@@ -1754,7 +1740,7 @@ public final class FileTreePanel extends JPanel {
 
     private void setEmpty() {
         fullTreeRoot = null;
-        DefaultMutableTreeNode empty = new DefaultMutableTreeNode("フォルダを開いてください…");
+        DefaultMutableTreeNode empty = new DefaultMutableTreeNode("Please open a folder…");
         tree.setModel(new DefaultTreeModel(empty));
         pendingReveal = null;
     }
@@ -1841,7 +1827,7 @@ public final class FileTreePanel extends JPanel {
 
     private final class ProjectTableModel extends AbstractTableModel {
         private final List<ProjectEntry> entries = new ArrayList<>();
-        private final String[] columns = {"プロジェクト名", "フォルダパス"};
+        private final String[] columns = {"Project Name", "Folder Path"};
 
         void setEntries(List<ProjectEntry> next) {
             entries.clear();
@@ -1893,7 +1879,7 @@ public final class FileTreePanel extends JPanel {
 
     private final class FileSetTableModel extends AbstractTableModel {
         private final List<FileSetEntry> entries = new ArrayList<>();
-        private final String[] columns = {"名前", "ファイル数"};
+        private final String[] columns = {"Name", "Files"};
 
         void setEntries(List<FileSetEntry> next) {
             entries.clear();

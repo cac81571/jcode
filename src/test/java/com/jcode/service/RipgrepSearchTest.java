@@ -117,7 +117,7 @@ class RipgrepSearchTest {
         Files.writeString(dir.resolve("A.java"), "hello\n");
         Collected found = collect(null, dir, "hello", false, false, false, null, null, null, null);
         assertEquals(WorkspaceSearch.Engine.JAVA, found.outcome().engine());
-        assertEquals("Java・ripgrep なし", found.outcome().summarySuffix());
+        assertEquals("Java · no ripgrep", found.outcome().summarySuffix());
         assertNull(found.outcome().error());
         assertEquals(1, found.matches().size());
         assertEquals("hello", found.matches().getFirst().lineText());

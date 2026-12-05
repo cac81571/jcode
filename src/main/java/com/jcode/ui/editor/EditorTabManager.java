@@ -2,7 +2,6 @@ package com.jcode.ui.editor;
 
 import com.jcode.model.DiffTexts;
 import com.jcode.service.ExternalOpener;
-import com.jcode.service.SakuraLauncher;
 import com.jcode.model.SearchMatch;
 import com.jcode.ui.git.DiffViewerPanel;
 import com.jcode.ui.search.SearchResultsTablePanel;
@@ -341,7 +340,7 @@ public final class EditorTabManager {
         Component component = tabs.getComponentAt(index);
         if (component == diffViewer || component instanceof SearchResultsTablePanel) {
             JPopupMenu menu = new JPopupMenu();
-            JMenuItem close = new JMenuItem("閉じる");
+            JMenuItem close = new JMenuItem("Close");
             close.addActionListener(e -> {
                 if (component == diffViewer) {
                     closeDiffTab();
@@ -360,22 +359,19 @@ public final class EditorTabManager {
         }
 
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem close = new JMenuItem("閉じる");
-        JMenuItem closeOthers = new JMenuItem("他を閉じる");
-        JMenuItem closeAll = new JMenuItem("すべて閉じる");
-        JMenuItem closeRight = new JMenuItem("右側を閉じる");
-        JMenuItem openExternal = new JMenuItem("外部エディタで開く");
-        JMenuItem openSakura = new JMenuItem("サクラエディタで開く");
+        JMenuItem close = new JMenuItem("Close");
+        JMenuItem closeOthers = new JMenuItem("Close Others");
+        JMenuItem closeAll = new JMenuItem("Close All");
+        JMenuItem closeRight = new JMenuItem("Close to the Right");
+        JMenuItem openExternal = new JMenuItem("Open in External Editor");
 
         close.addActionListener(e -> closeEditor(editor));
         closeOthers.addActionListener(e -> closeOthers(editor));
         closeAll.addActionListener(e -> closeAll());
         closeRight.addActionListener(e -> closeToTheRight(index));
         openExternal.addActionListener(e -> openExternally(editor));
-        openSakura.addActionListener(e -> openInSakura(editor));
         boolean diskFile = !editor.isVirtual() && Files.isRegularFile(editor.getFile());
         openExternal.setEnabled(diskFile);
-        openSakura.setEnabled(diskFile);
 
         closeOthers.setEnabled(tabs.getTabCount() > 1);
         closeAll.setEnabled(tabs.getTabCount() > 0);
@@ -388,7 +384,6 @@ public final class EditorTabManager {
         menu.add(closeAll);
         menu.addSeparator();
         menu.add(openExternal);
-        menu.add(openSakura);
         menu.show(invoker, x, y);
     }
 
@@ -400,21 +395,8 @@ public final class EditorTabManager {
             ExternalOpener.open(editor.getFile());
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(tabs,
-                    "外部アプリで開けませんでした:\n" + ex.getMessage(),
-                    "外部エディタで開く", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    private void openInSakura(CodeEditorPane editor) {
-        if (editor == null || editor.isVirtual()) {
-            return;
-        }
-        try {
-            SakuraLauncher.open(editor.getFile());
-        } catch (IOException ex) {
-            JOptionPane.showMessageDialog(tabs,
-                    ex.getMessage(),
-                    "サクラエディタで開く", JOptionPane.ERROR_MESSAGE);
+                    "Could not open with external app:\n" + ex.getMessage(),
+                    "Open in External Editor", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -442,8 +424,8 @@ public final class EditorTabManager {
         if (!editor.isVirtual() && editor.isDirty()) {
             int choice = JOptionPane.showConfirmDialog(
                     tabs,
-                    editor.displayName() + " への変更を保存しますか？",
-                    "未保存の変更",
+                    editor.displayName() + " — save changes?",
+                    "Unsaved Changes",
                     JOptionPane.YES_NO_CANCEL_OPTION
             );
             if (choice == JOptionPane.CANCEL_OPTION || choice == JOptionPane.CLOSED_OPTION) {
@@ -453,7 +435,7 @@ public final class EditorTabManager {
                 try {
                     editor.save();
                 } catch (IOException ex) {
-                    JOptionPane.showMessageDialog(tabs, "保存に失敗しました: " + ex.getMessage());
+                    JOptionPane.showMessageDialog(tabs, "Save failed: " + ex.getMessage());
                     return false;
                 }
             }
@@ -573,7 +555,7 @@ public final class EditorTabManager {
             add(titleLabel);
 
             JButton close = new CloseTabButton();
-            close.setToolTipText("閉じる");
+            close.setToolTipText("Close");
             close.addActionListener(e -> onClose.run());
             add(close);
         }
