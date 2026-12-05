@@ -12,6 +12,10 @@ import java.util.Set;
 public final class UiFonts {
 
     private static final String[] UI_PREFERRED = {
+            "UDEV Gothic",
+            "UDEV Gothic JPDOC",
+            "UDEV Gothic NFL",
+            "UDEV Gothic LG",
             "Yu Gothic UI",
             "Yu Gothic",
             "Meiryo UI",
@@ -25,6 +29,10 @@ public final class UiFonts {
 
     /** Prefer CJK-capable monospace first; Latin-only fonts are last resort. */
     private static final String[] MONO_PREFERRED = {
+            "UDEV Gothic",
+            "UDEV Gothic JPDOC",
+            "UDEV Gothic NFL",
+            "UDEV Gothic LG",
             "MS Gothic",
             "MS Mincho",
             "Yu Gothic",
