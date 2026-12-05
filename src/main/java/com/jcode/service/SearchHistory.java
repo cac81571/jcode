@@ -1,13 +1,12 @@
 package com.jcode.service;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.prefs.Preferences;
-import java.util.stream.Collectors;
 
 /**
  * Persists recent search / filter strings (java.util.prefs).
+ * Newest entry first; re-use moves to front; oldest entries drop past {@link #MAX}.
  */
 public final class SearchHistory {
 
@@ -56,14 +55,7 @@ public final class SearchHistory {
         if (trimmed.isEmpty()) {
             return;
         }
-        LinkedHashSet<String> set = new LinkedHashSet<>();
-        set.add(trimmed);
-        for (String item : load(kind)) {
-            if (!item.equals(trimmed)) {
-                set.add(item);
-            }
-        }
-        save(kind, set.stream().limit(MAX).collect(Collectors.toCollection(ArrayList::new)));
+        save(kind, MruHistory.promote(load(kind), trimmed, MAX));
     }
 
     public static List<String> all(Kind kind) {

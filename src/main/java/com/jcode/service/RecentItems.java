@@ -3,13 +3,13 @@ package com.jcode.service;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.prefs.Preferences;
 import java.util.stream.Collectors;
 
 /**
  * Remembers recently opened folders and files (java.util.prefs).
+ * Newest entry first; re-use moves to front; oldest entries drop past {@link #MAX}.
  */
 public final class RecentItems {
 
@@ -90,14 +90,7 @@ public final class RecentItems {
     }
 
     private static List<String> prepend(List<String> current, String next) {
-        LinkedHashSet<String> set = new LinkedHashSet<>();
-        set.add(next);
-        for (String item : current) {
-            if (!item.equalsIgnoreCase(next)) {
-                set.add(item);
-            }
-        }
-        return set.stream().limit(MAX).collect(Collectors.toCollection(ArrayList::new));
+        return MruHistory.promoteIgnoreCase(current, next, MAX);
     }
 
     private static List<String> load(String key) {
