@@ -3,6 +3,7 @@ package com.jcode.ui.explorer;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.jcode.service.SearchHistory;
 import com.jcode.service.WorkspaceFiles;
+import com.jcode.ui.ClipboardPaths;
 import com.jcode.ui.UiFonts;
 
 import javax.swing.AbstractAction;
@@ -98,7 +99,12 @@ public final class QuickOpenDialog extends JDialog {
                 "拡張子。カンマ区切りで複数（ドットは不要）。履歴から選択可",
                 "拡張子履歴をクリア");
         setProjectNameLabel(workspaceRoot);
-        showLastValue(queryField, SearchHistory.Kind.QUICK_OPEN_FILENAME);
+        String clip = ClipboardPaths.readText();
+        if (!clip.isEmpty()) {
+            setComboEditorText(queryField, clip);
+        } else {
+            showLastValue(queryField, SearchHistory.Kind.QUICK_OPEN_FILENAME);
+        }
         showLastValue(folderField, SearchHistory.Kind.QUICK_OPEN_FOLDER);
         showLastValue(extensionField, SearchHistory.Kind.QUICK_OPEN_EXTENSION);
         extensionField.setPreferredSize(new Dimension(180, extensionField.getPreferredSize().height));
@@ -146,7 +152,9 @@ public final class QuickOpenDialog extends JDialog {
         addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
             public void windowOpened(java.awt.event.WindowEvent e) {
-                editorOf(queryField).requestFocusInWindow();
+                JTextComponent editor = editorOf(queryField);
+                editor.requestFocusInWindow();
+                editor.selectAll();
             }
 
             @Override
