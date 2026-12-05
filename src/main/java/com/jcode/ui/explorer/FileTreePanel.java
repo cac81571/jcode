@@ -502,9 +502,9 @@ public final class FileTreePanel extends JPanel {
             JMenuItem expandAll = new JMenuItem("配下をすべて展開");
             expandAll.addActionListener(e -> expandAllUnder(selection));
             menu.add(expandAll);
-            JMenuItem collapseAll = new JMenuItem("配下をすべて折りたたむ");
-            collapseAll.addActionListener(e -> collapseAllUnder(selection));
-            menu.add(collapseAll);
+            JMenuItem collapseChildren = new JMenuItem("直下のフォルダを折りたたむ");
+            collapseChildren.addActionListener(e -> collapseImmediateChildFolders(selection));
+            menu.add(collapseChildren);
         }
 
         menu.addSeparator();
@@ -538,21 +538,22 @@ public final class FileTreePanel extends JPanel {
         }
     }
 
-    private void collapseAllUnder(TreePath path) {
+    /** Collapses each immediate child folder of {@code path}; the selected folder stays expanded. */
+    private void collapseImmediateChildFolders(TreePath path) {
         if (path == null || !(path.getLastPathComponent() instanceof DefaultMutableTreeNode node)) {
             return;
         }
-        collapseRecursive(node);
-    }
-
-    private void collapseRecursive(DefaultMutableTreeNode node) {
         for (int i = 0; i < node.getChildCount(); i++) {
             DefaultMutableTreeNode child = (DefaultMutableTreeNode) node.getChildAt(i);
-            if (!child.isLeaf()) {
-                collapseRecursive(child);
+            if (child.isLeaf()) {
+                continue;
             }
+            Object user = child.getUserObject();
+            if (user instanceof PathNode pn && !Files.isDirectory(pn.path())) {
+                continue;
+            }
+            tree.collapsePath(new TreePath(child.getPath()));
         }
-        tree.collapsePath(new TreePath(node.getPath()));
     }
 
     private void openExternally(Path path) {
