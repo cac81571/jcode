@@ -1,5 +1,7 @@
 package com.jcode.ui.explorer;
 
+import com.formdev.flatlaf.FlatClientProperties;
+import com.jcode.service.RecentItems;
 import com.jcode.service.SearchHistory;
 import com.jcode.service.WorkspaceFiles;
 import com.jcode.ui.UiFonts;
@@ -35,7 +37,11 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -46,6 +52,8 @@ public final class QuickOpenDialog extends JDialog {
 
     private static final int RESULT_LIMIT = 80;
 
+    private final DefaultComboBoxModel<ProjectEntry> projectModel = new DefaultComboBoxModel<>();
+    private final JComboBox<ProjectEntry> projectField = new JComboBox<>(projectModel);
     private final DefaultComboBoxModel<String> queryHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> folderHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> extensionHistory = new DefaultComboBoxModel<>();
@@ -55,15 +63,17 @@ public final class QuickOpenDialog extends JDialog {
     private final DefaultListModel<WorkspaceFiles.Hit> model = new DefaultListModel<>();
     private final JList<WorkspaceFiles.Hit> list = new JList<>(model);
     private final JLabel status = new JLabel(" ");
-    private final Path workspaceRoot;
     private final Consumer<Path> onOpen;
 
+    private Path workspaceRoot;
     private List<Path> indexed = List.of();
     private int filterSeq;
+    private int indexSeq;
+    private boolean syncingProject;
 
-    public QuickOpenDialog(Frame owner, Path workspaceRoot, Consumer<Path> onOpen) {
+    public QuickOpenDialog(Frame owner, Path initialProject, Consumer<Path> onOpen) {
         super(owner, "ファイルを開く", true);
-        this.workspaceRoot = workspaceRoot;
+        this.workspaceRoot = initialProject == null ? null : initialProject.toAbsolutePath().normalize();
         this.onOpen = onOpen;
 
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -71,6 +81,7 @@ public final class QuickOpenDialog extends JDialog {
         setLocationRelativeTo(owner);
         setMinimumSize(new Dimension(420, 280));
 
+        configureProjectField();
         configureHistoryCombo(
                 queryField,
                 queryHistory,
@@ -106,6 +117,7 @@ public final class QuickOpenDialog extends JDialog {
         status.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         status.setFont(UiFonts.ui(11.5f));
 
+        JPanel projectRow = labeledField("プロジェクト", projectField);
         JPanel folderRow = labeledField("フォルダ", folderField);
         JPanel extensionRow = labeledField("拡張子", extensionField);
         JPanel filters = new JPanel(new BorderLayout(8, 0));
@@ -114,8 +126,11 @@ public final class QuickOpenDialog extends JDialog {
 
         JPanel north = new JPanel(new BorderLayout(0, 6));
         north.setBorder(BorderFactory.createEmptyBorder(10, 10, 6, 10));
-        north.add(queryField, BorderLayout.NORTH);
-        north.add(filters, BorderLayout.CENTER);
+        north.add(projectRow, BorderLayout.NORTH);
+        JPanel queryAndFilters = new JPanel(new BorderLayout(0, 6));
+        queryAndFilters.add(queryField, BorderLayout.NORTH);
+        queryAndFilters.add(filters, BorderLayout.CENTER);
+        north.add(queryAndFilters, BorderLayout.CENTER);
 
         JPanel root = new JPanel(new BorderLayout());
         root.add(north, BorderLayout.NORTH);
@@ -152,6 +167,92 @@ public final class QuickOpenDialog extends JDialog {
         });
     }
 
+    private void configureProjectField() {
+        projectField.setToolTipText("検索対象のプロジェクト（フォルダ）");
+        projectField.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus
+            ) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof ProjectEntry entry) {
+                    setText(entry.label());
+                    setToolTipText(entry.path().toString());
+                }
+                return this;
+            }
+        });
+        rebuildProjectModel(workspaceRoot);
+        projectField.addActionListener(e -> {
+            if (syncingProject) {
+                return;
+            }
+            Object selected = projectField.getSelectedItem();
+            if (!(selected instanceof ProjectEntry entry)) {
+                return;
+            }
+            Path next = entry.path().toAbsolutePath().normalize();
+            if (workspaceRoot != null && workspaceRoot.equals(next)) {
+                return;
+            }
+            workspaceRoot = next;
+            indexFiles();
+        });
+    }
+
+    private void rebuildProjectModel(Path preferred) {
+        LinkedHashSet<Path> folders = new LinkedHashSet<>();
+        if (preferred != null && Files.isDirectory(preferred)) {
+            folders.add(preferred.toAbsolutePath().normalize());
+        }
+        folders.addAll(RecentItems.folders());
+
+        List<ProjectEntry> entries = new ArrayList<>();
+        for (Path folder : folders) {
+            entries.add(new ProjectEntry(folder, projectLabel(folder)));
+        }
+        entries.sort(Comparator
+                .comparing(QuickOpenDialog::projectSortKey, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(e -> e.path().toString(), String.CASE_INSENSITIVE_ORDER));
+
+        syncingProject = true;
+        try {
+            projectModel.removeAllElements();
+            for (ProjectEntry entry : entries) {
+                projectModel.addElement(entry);
+            }
+            Path select = preferred != null ? preferred.toAbsolutePath().normalize() : null;
+            if (select != null) {
+                for (int i = 0; i < projectModel.getSize(); i++) {
+                    if (select.equals(projectModel.getElementAt(i).path())) {
+                        projectField.setSelectedIndex(i);
+                        workspaceRoot = select;
+                        return;
+                    }
+                }
+            }
+            if (projectModel.getSize() > 0) {
+                projectField.setSelectedIndex(0);
+                workspaceRoot = projectModel.getElementAt(0).path();
+            }
+        } finally {
+            syncingProject = false;
+        }
+    }
+
+    private static String projectSortKey(ProjectEntry entry) {
+        Path name = entry.path().getFileName();
+        return name == null ? entry.path().toString() : name.toString();
+    }
+
+    private static String projectLabel(Path folder) {
+        Path name = folder.getFileName();
+        if (name == null) {
+            return folder.toString();
+        }
+        return name + " - " + folder;
+    }
+
     private void bindKeys() {
         JComponent content = (JComponent) getContentPane();
         content.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
@@ -177,7 +278,10 @@ public final class QuickOpenDialog extends JDialog {
                     return;
                 }
                 int idx = list.getSelectedIndex();
-                if (queryField.isPopupVisible() || folderField.isPopupVisible() || extensionField.isPopupVisible()) {
+                if (projectField.isPopupVisible()
+                        || queryField.isPopupVisible()
+                        || folderField.isPopupVisible()
+                        || extensionField.isPopupVisible()) {
                     return;
                 }
                 switch (e.getKeyCode()) {
@@ -219,14 +323,14 @@ public final class QuickOpenDialog extends JDialog {
     ) {
         combo.setEditable(true);
         combo.setToolTipText(tip);
+        setComboPlaceholder(combo, placeholder);
         reloadHistory(combo, model, kind);
         JTextComponent editor = editorOf(combo);
-        editor.putClientProperty("JTextField.placeholderText", placeholder);
         JPopupMenu menu = new JPopupMenu();
         JMenuItem clear = new JMenuItem(clearLabel);
         clear.addActionListener(e -> {
             SearchHistory.clear(kind);
-            combo.getEditor().setItem("");
+            setComboEditorText(combo, "");
             reloadHistory(combo, model, kind);
             status.setText(clearLabel.replace("をクリア", "をクリアしました"));
         });
@@ -265,11 +369,26 @@ public final class QuickOpenDialog extends JDialog {
         for (String item : SearchHistory.all(kind)) {
             model.addElement(item);
         }
-        combo.getEditor().setItem(current);
+        setComboEditorText(combo, current);
     }
 
     private static void showLastValue(JComboBox<String> combo, SearchHistory.Kind kind) {
-        combo.getEditor().setItem(SearchHistory.last(kind));
+        setComboEditorText(combo, SearchHistory.last(kind));
+    }
+
+    private static void setComboPlaceholder(JComboBox<String> combo, String placeholder) {
+        combo.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, placeholder);
+        editorOf(combo).putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, placeholder);
+    }
+
+    /** Sets editor text without leaving a history item selected when blank (so placeholder shows). */
+    private static void setComboEditorText(JComboBox<String> combo, String text) {
+        String value = text == null ? "" : text;
+        combo.getEditor().setItem(value);
+        if (value.isBlank()) {
+            combo.setSelectedIndex(-1);
+            combo.getEditor().setItem("");
+        }
     }
 
     private static JTextComponent editorOf(JComboBox<String> combo) {
@@ -285,15 +404,26 @@ public final class QuickOpenDialog extends JDialog {
     }
 
     private void indexFiles() {
+        Path root = workspaceRoot;
+        if (root == null || !Files.isDirectory(root)) {
+            indexed = List.of();
+            model.clear();
+            status.setText("プロジェクトを選択してください");
+            return;
+        }
+        int seq = ++indexSeq;
         status.setText("ファイル一覧を収集中…");
         new SwingWorker<List<Path>, Void>() {
             @Override
             protected List<Path> doInBackground() throws Exception {
-                return WorkspaceFiles.listFiles(workspaceRoot);
+                return WorkspaceFiles.listFiles(root);
             }
 
             @Override
             protected void done() {
+                if (seq != indexSeq) {
+                    return;
+                }
                 try {
                     indexed = get();
                     status.setText(indexed.size() + " ファイル");
@@ -306,16 +436,20 @@ public final class QuickOpenDialog extends JDialog {
     }
 
     private void scheduleFilter() {
+        Path root = workspaceRoot;
+        if (root == null) {
+            return;
+        }
         int seq = ++filterSeq;
         String query = comboText(queryField);
         String folders = comboText(folderField);
         String extensions = comboText(extensionField);
         SwingUtilities.invokeLater(() -> {
-            if (seq != filterSeq) {
+            if (seq != filterSeq || workspaceRoot == null || !workspaceRoot.equals(root)) {
                 return;
             }
             List<WorkspaceFiles.Hit> hits = WorkspaceFiles.filter(
-                    workspaceRoot, indexed, query, folders, extensions, RESULT_LIMIT);
+                    root, indexed, query, folders, extensions, RESULT_LIMIT);
             model.clear();
             for (WorkspaceFiles.Hit hit : hits) {
                 model.addElement(hit);
@@ -377,6 +511,13 @@ public final class QuickOpenDialog extends JDialog {
                 Font base = label.getFont();
                 label.setFont(base.deriveFont(Font.PLAIN, 13f));
             }
+            return label;
+        }
+    }
+
+    private record ProjectEntry(Path path, String label) {
+        @Override
+        public String toString() {
             return label;
         }
     }

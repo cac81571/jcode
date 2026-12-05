@@ -653,6 +653,18 @@ public final class FileTreePanel extends JPanel {
         updateRemoveProjectEnabled();
     }
 
+    /**
+     * Project-tab selection if any, otherwise the open workspace root.
+     * Used as the initial project in Quick Open.
+     */
+    public Path preferredProjectPath() {
+        ProjectEntry selected = projectList.getSelectedValue();
+        if (selected != null && selected.path() != null) {
+            return selected.path();
+        }
+        return root;
+    }
+
     private static String folderSortKey(ProjectEntry entry) {
         Path name = entry.path().getFileName();
         return name == null ? entry.path().toString() : name.toString();

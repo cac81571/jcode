@@ -530,13 +530,20 @@ public final class MainFrame extends JFrame {
     }
 
     private void showQuickOpen() {
-        if (workspaceRoot == null) {
+        Path initial = fileTree.preferredProjectPath();
+        if (initial == null) {
+            List<Path> recent = RecentItems.folders();
+            if (!recent.isEmpty()) {
+                initial = recent.get(0);
+            }
+        }
+        if (initial == null || !Files.isDirectory(initial)) {
             JOptionPane.showMessageDialog(this, "先にフォルダを開いてください。",
-                    "Go to File", JOptionPane.INFORMATION_MESSAGE);
+                    "ファイルを開く", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         activityBar.setSelectedComponent(fileTree);
-        QuickOpenDialog dialog = new QuickOpenDialog(this, workspaceRoot, this::openFile);
+        QuickOpenDialog dialog = new QuickOpenDialog(this, initial, this::openFile);
         dialog.setVisible(true);
     }
 
