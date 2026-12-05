@@ -8,3 +8,5 @@ target/
 *.class
 *.log
 .DS_Store
+rg.exe
+/rg

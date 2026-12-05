@@ -8,10 +8,9 @@ import java.util.Locale;
 import java.util.prefs.Preferences;
 
 /**
- * Finds the ripgrep executable.
+ * Finds an externally installed ripgrep executable (not bundled).
  * Order: directory of the jcode jar ({@code rg.exe} on Windows, {@code rg} elsewhere),
- * the process working directory (so {@code run.bat} can keep {@code rg.exe} beside it),
- * the configured path, then {@code PATH}.
+ * the process working directory, the configured path, then {@code PATH}.
  */
 public final class RipgrepLocator {
 

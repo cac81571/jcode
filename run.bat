@@ -1,5 +1,5 @@
 @echo off
-rem ファイル横断検索を速くするには、この bat と同じフォルダ（または jar と同じフォルダ）に rg.exe を置いてください。
+rem ファイル横断検索を速くするには、PATH 上の ripgrep（rg）か、メニュー「ripgrep のパスを設定…」が必要です。
 chcp 65001 > nul
 setlocal
 cd /d "%~dp0"

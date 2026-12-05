@@ -850,9 +850,8 @@ public final class MainFrame extends JFrame {
         Path found = RipgrepLocator.resolve();
         String configured = RipgrepLocator.configuredPath();
         StringBuilder message = new StringBuilder();
-        message.append("ファイル横断検索で使う ripgrep を指定します。\n");
-        message.append("未設定のときは、jar と同じフォルダの rg.exe（Windows）または rg、その次に PATH を探します。\n");
-        message.append("見つからない場合は従来の Java 検索に戻ります。\n\n");
+        message.append("ファイル横断検索で使う ripgrep を指定します（同梱しません）。\n");
+        message.append("未設定のときは、jar / 作業フォルダの隣、その次に PATH 上の rg を探します。\n");        message.append("見つからない場合は従来の Java 検索に戻ります。\n\n");
         message.append("現在: ").append(found == null ? "見つかりません" : found.toString());
         if (!configured.isBlank()) {
             message.append("\n設定値: ").append(configured);
