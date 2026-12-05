@@ -586,7 +586,8 @@ public final class FileTreePanel extends JPanel {
     private void configureOpenEditorsTree() {
         openEditorsTree.setRootVisible(false);
         openEditorsTree.setShowsRootHandles(true);
-        openEditorsTree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+        openEditorsTree.getSelectionModel().setSelectionMode(
+                TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
         openEditorsTree.setCellRenderer(new DefaultTreeCellRenderer() {
             {
                 setBackgroundSelectionColor(RowSelection.BACKGROUND);
@@ -599,12 +600,11 @@ public final class FileTreePanel extends JPanel {
                     JTree tree, Object value, boolean sel, boolean expanded,
                     boolean leaf, int row, boolean hasFocus
             ) {
-                boolean fileHighlight = isHighlightedOpenEditor(value)
-                        || (sel && value instanceof DefaultMutableTreeNode node
-                        && node.getUserObject() instanceof OpenFileNode);
+                boolean rowHighlight = isHighlightedOpenEditor(value)
+                        || (sel && isOpenEditorsSelectable(value));
                 // hasFocus=true keeps FlatLaf full-row selection colors after editor takes focus.
                 super.getTreeCellRendererComponent(
-                        tree, value, fileHighlight, expanded, leaf, row, fileHighlight);
+                        tree, value, rowHighlight, expanded, leaf, row, rowHighlight);
                 setBackgroundSelectionColor(RowSelection.BACKGROUND);
                 setTextSelectionColor(RowSelection.FOREGROUND);
                 setBorderSelectionColor(RowSelection.BACKGROUND);
@@ -630,9 +630,18 @@ public final class FileTreePanel extends JPanel {
                 if (e.getButton() != MouseEvent.BUTTON1 || e.isPopupTrigger()) {
                     return;
                 }
+                // Ctrl/Shift/Meta keep multi-selection; do not activate or collapse selection.
+                if (e.isControlDown() || e.isShiftDown() || e.isMetaDown()) {
+                    openEditorsTree.repaint();
+                    return;
+                }
                 TreePath path = openEditorsTree.getPathForLocation(e.getX(), e.getY());
                 if (path != null) {
                     openEditorsTree.setSelectionPath(path);
+                }
+                if (selectedOpenProjectNode() != null) {
+                    openEditorsTree.repaint();
+                    return;
                 }
                 Path file = selectedOpenEditorFile();
                 if (file == null || !Files.isRegularFile(file)) {
@@ -663,16 +672,24 @@ public final class FileTreePanel extends JPanel {
             return;
         }
         TreePath path = openEditorsTree.getPathForLocation(e.getX(), e.getY());
-        if (path != null) {
+        if (path != null && !openEditorsTree.isPathSelected(path)) {
             openEditorsTree.setSelectionPath(path);
         }
-        Path file = selectedOpenEditorFile();
-        if (file == null) {
+        List<Path> files = selectedOpenEditorFiles();
+        if (files.isEmpty()) {
             return;
         }
+        boolean onlyProjects = selectionIsOnlyOpenProjects();
+        String label = onlyProjects
+                ? "すべて閉じる"
+                : files.size() == 1 ? "閉じる" : "閉じる (" + files.size() + ")";
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem close = new JMenuItem("閉じる");
-        close.addActionListener(ev -> onCloseFile.accept(file));
+        JMenuItem close = new JMenuItem(label);
+        close.addActionListener(ev -> {
+            for (Path file : List.copyOf(files)) {
+                onCloseFile.accept(file);
+            }
+        });
         menu.add(close);
         menu.show(openEditorsTree, e.getX(), e.getY());
     }
@@ -905,16 +922,70 @@ public final class FileTreePanel extends JPanel {
     }
 
     private Path selectedOpenEditorFile() {
-        TreePath path = openEditorsTree.getSelectionPath();
-        if (path == null) {
+        List<Path> files = selectedOpenEditorFiles();
+        return files.size() == 1 ? files.get(0) : null;
+    }
+
+    private List<Path> selectedOpenEditorFiles() {
+        TreePath[] paths = openEditorsTree.getSelectionPaths();
+        if (paths == null || paths.length == 0) {
+            return List.of();
+        }
+        LinkedHashSet<Path> files = new LinkedHashSet<>();
+        for (TreePath path : paths) {
+            Object last = path.getLastPathComponent();
+            if (!(last instanceof DefaultMutableTreeNode node)) {
+                continue;
+            }
+            Object user = node.getUserObject();
+            if (user instanceof OpenFileNode fileNode) {
+                files.add(fileNode.path());
+            } else if (user instanceof OpenProjectNode) {
+                for (int i = 0; i < node.getChildCount(); i++) {
+                    DefaultMutableTreeNode child = (DefaultMutableTreeNode) node.getChildAt(i);
+                    if (child.getUserObject() instanceof OpenFileNode fileNode) {
+                        files.add(fileNode.path());
+                    }
+                }
+            }
+        }
+        return List.copyOf(files);
+    }
+
+    private OpenProjectNode selectedOpenProjectNode() {
+        TreePath[] paths = openEditorsTree.getSelectionPaths();
+        if (paths == null || paths.length != 1) {
             return null;
         }
-        Object last = path.getLastPathComponent();
+        Object last = paths[0].getLastPathComponent();
         if (last instanceof DefaultMutableTreeNode node
-                && node.getUserObject() instanceof OpenFileNode fileNode) {
-            return fileNode.path();
+                && node.getUserObject() instanceof OpenProjectNode projectNode) {
+            return projectNode;
         }
         return null;
+    }
+
+    private boolean selectionIsOnlyOpenProjects() {
+        TreePath[] paths = openEditorsTree.getSelectionPaths();
+        if (paths == null || paths.length == 0) {
+            return false;
+        }
+        for (TreePath path : paths) {
+            Object last = path.getLastPathComponent();
+            if (!(last instanceof DefaultMutableTreeNode node)
+                    || !(node.getUserObject() instanceof OpenProjectNode)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isOpenEditorsSelectable(Object value) {
+        if (!(value instanceof DefaultMutableTreeNode node)) {
+            return false;
+        }
+        Object user = node.getUserObject();
+        return user instanceof OpenProjectNode || user instanceof OpenFileNode;
     }
 
     private void maybeShowProjectPopup(MouseEvent e) {
