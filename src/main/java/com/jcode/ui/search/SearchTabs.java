@@ -79,6 +79,16 @@ public final class SearchTabs extends JPanel {
         }
     }
 
+    /** Refreshes project-name labels after Project-tab renames. */
+    public void refreshProjectLabels() {
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            Component component = tabs.getComponentAt(i);
+            if (component instanceof SearchSidebar sidebar) {
+                sidebar.refreshProjectLabels();
+            }
+        }
+    }
+
     public void addSearch() {
         addSearch(true);
     }

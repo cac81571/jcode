@@ -2,7 +2,7 @@ package com.jcode.ui.explorer;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import com.jcode.service.ExternalOpener;
-import com.jcode.service.RecentItems;
+import com.jcode.service.ProjectCatalog;
 import com.jcode.service.SakuraLauncher;
 import com.jcode.service.SearchHistory;
 import com.jcode.ui.ClipboardPaths;
@@ -11,26 +11,25 @@ import com.jcode.ui.RowSelection;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
-import javax.swing.DefaultListCellRenderer;
-import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JList;
+import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
-import javax.swing.JTextField;
+import javax.swing.JTable;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
-import javax.swing.SwingConstants;
 import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.table.AbstractTableModel;
+import javax.swing.table.TableColumn;
 import javax.swing.text.JTextComponent;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
@@ -70,14 +69,13 @@ public final class FileTreePanel extends JPanel {
     private static final int TAB_FILES = 1;
 
     private final JTabbedPane tabs = new JTabbedPane();
-    private final DefaultComboBoxModel<String> projectChooserHistory = new DefaultComboBoxModel<>();
-    private final JComboBox<String> projectChooser = new JComboBox<>(projectChooserHistory);
+    private final JLabel projectNameLabel = new JLabel(" ");
     private final DefaultComboBoxModel<String> projectFilterHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> fileFilterHistory = new DefaultComboBoxModel<>();
     private final JComboBox<String> projectFilterField = new JComboBox<>(projectFilterHistory);
     private final JComboBox<String> fileFilterField = new JComboBox<>(fileFilterHistory);
-    private final DefaultListModel<ProjectEntry> projectModel = new DefaultListModel<>();
-    private final JList<ProjectEntry> projectList = new JList<>(projectModel);
+    private final ProjectTableModel projectTableModel = new ProjectTableModel();
+    private final JTable projectTable = new JTable(projectTableModel);
     private final JButton browseProjectBtn = new JButton("フォルダを開く…");
     private final JButton removeProjectBtn = new JButton("削除");
     private final JTree tree = new JTree();
@@ -87,7 +85,8 @@ public final class FileTreePanel extends JPanel {
     private List<ProjectEntry> allProjects = List.of();
     private DefaultMutableTreeNode fullTreeRoot;
     private int treeBuildSeq;
-    private boolean syncingProjectChooser;
+    private Runnable onProjectNamesChanged = () -> {
+    };
 
     private Consumer<Path> onOpenFile = p -> {
     };
@@ -99,6 +98,10 @@ public final class FileTreePanel extends JPanel {
     };
     private Consumer<Path> onSelectProject = p -> {
     };
+    private Consumer<Path> onOpenProjectInSearch = p -> {
+    };
+    private Consumer<Path> onOpenProjectQuickOpen = p -> {
+    };
     private Runnable onBrowseFolder = () -> {
     };
     private Consumer<Path> onForgetProject = p -> {
@@ -107,23 +110,14 @@ public final class FileTreePanel extends JPanel {
     public FileTreePanel() {
         super(new BorderLayout());
         configureTree();
-        configureProjectList();
-        configureHistoryCombo(
-                projectChooser,
-                projectChooserHistory,
-                SearchHistory.Kind.EXPLORER_FILE_PROJECT,
-                "プロジェクト名 - パス…",
-                "プロジェクト名 - パス。履歴から選択可 / Enter で開く",
-                "プロジェクト履歴をクリア",
-                () -> {
-                });
-        configureProjectChooserActions();
+        configureProjectTable();
+        configureProjectNameLabel();
         configureHistoryCombo(
                 projectFilterField,
                 projectFilterHistory,
                 SearchHistory.Kind.EXPLORER_PROJECT_FILTER,
                 "プロジェクトをフィルタ…",
-                "フォルダ名・パスで絞り込み。履歴から選択可",
+                "プロジェクト名・パスで絞り込み。履歴から選択可",
                 "プロジェクトフィルタ履歴をクリア",
                 this::rebuildProjectList);
         configureHistoryCombo(
@@ -156,20 +150,13 @@ public final class FileTreePanel extends JPanel {
 
         JPanel projectTab = new JPanel(new BorderLayout());
         projectTab.add(projectFilterRow, BorderLayout.NORTH);
-        projectTab.add(new JScrollPane(projectList), BorderLayout.CENTER);
+        projectTab.add(new JScrollPane(projectTable), BorderLayout.CENTER);
         projectTab.add(projectActions, BorderLayout.SOUTH);
 
-        JPanel projectChooserRow = new JPanel(new BorderLayout());
-        projectChooserRow.setBorder(BorderFactory.createEmptyBorder(6, 6, 0, 6));
-        projectChooserRow.add(projectChooser, BorderLayout.CENTER);
-
-        JPanel fileFilterRow = new JPanel(new BorderLayout());
-        fileFilterRow.setBorder(BorderFactory.createEmptyBorder(6, 6, 4, 6));
-        fileFilterRow.add(fileFilterField, BorderLayout.CENTER);
-
-        JPanel fileNorth = new JPanel(new BorderLayout());
-        fileNorth.add(projectChooserRow, BorderLayout.NORTH);
-        fileNorth.add(fileFilterRow, BorderLayout.CENTER);
+        JPanel fileNorth = new JPanel(new BorderLayout(8, 0));
+        fileNorth.setBorder(BorderFactory.createEmptyBorder(6, 6, 4, 6));
+        fileNorth.add(projectNameLabel, BorderLayout.WEST);
+        fileNorth.add(fileFilterField, BorderLayout.CENTER);
 
         JPanel fileTab = new JPanel(new BorderLayout());
         fileTab.add(fileNorth, BorderLayout.NORTH);
@@ -186,67 +173,20 @@ public final class FileTreePanel extends JPanel {
         updateRemoveProjectEnabled();
     }
 
-    private void configureProjectChooserActions() {
-        JTextComponent editor = editorOf(projectChooser);
-        if (editor instanceof JTextField textField) {
-            textField.setHorizontalAlignment(SwingConstants.LEFT);
-        }
-        editor.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                if (e.getKeyCode() == KeyEvent.VK_ENTER && !projectChooser.isPopupVisible()) {
-                    applyProjectChooser();
-                    e.consume();
-                }
-            }
-        });
-        projectChooser.addActionListener(e -> {
-            if (syncingProjectChooser || !"comboBoxChanged".equals(e.getActionCommand())) {
-                return;
-            }
-            if (projectChooser.isPopupVisible()) {
-                return;
-            }
-            applyProjectChooser();
-        });
+    private void configureProjectNameLabel() {
+        projectNameLabel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
+        setProjectNameLabel(null);
     }
 
-    private void applyProjectChooser() {
-        if (syncingProjectChooser) {
-            return;
-        }
-        Path path = ProjectLabels.parseDirectory(comboText(projectChooser));
-        if (path == null) {
-            return;
-        }
-        setProjectChooserPath(path);
-        rememberFilter(projectChooser, projectChooserHistory, SearchHistory.Kind.EXPLORER_FILE_PROJECT);
-        setProjectChooserPath(path);
-        if (root != null && root.equals(path)) {
-            return;
-        }
-        onSelectProject.accept(path);
-    }
-
-    private void setProjectChooserPath(Path folder) {
-        syncingProjectChooser = true;
-        try {
-            String value = ProjectLabels.display(folder);
-            setComboEditorText(projectChooser, value);
-            JTextComponent editor = editorOf(projectChooser);
-            if (editor instanceof JTextField textField) {
-                textField.setHorizontalAlignment(SwingConstants.LEFT);
-            }
-            if (!value.isEmpty()) {
-                editor.setCaretPosition(0);
-            }
-            if (folder != null) {
-                projectChooser.setToolTipText(folder.toAbsolutePath().normalize().toString());
-            } else {
-                projectChooser.setToolTipText("プロジェクト名 - パス。履歴から選択可 / Enter で開く");
-            }
-        } finally {
-            syncingProjectChooser = false;
+    private void setProjectNameLabel(Path folder) {
+        String value = ProjectLabels.display(folder);
+        if (value.isBlank()) {
+            projectNameLabel.setText("プロジェクト未選択");
+            projectNameLabel.setToolTipText("プロジェクトタブでプロジェクトを開いてください");
+        } else {
+            projectNameLabel.setText(value);
+            projectNameLabel.setToolTipText(
+                    folder == null ? null : folder.toAbsolutePath().normalize().toString());
         }
     }
 
@@ -368,32 +308,32 @@ public final class FileTreePanel extends JPanel {
         return item == null ? "" : item.toString().trim();
     }
 
-    private void configureProjectList() {
-        projectList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        projectList.setVisibleRowCount(12);
-        projectList.setCellRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(
-                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus
-            ) {
-                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                if (value instanceof ProjectEntry entry) {
-                    setText(entry.label());
-                    setToolTipText(entry.path() != null ? entry.path().toString() : null);
-                }
-                return this;
-            }
-        });
-        projectList.addListSelectionListener(e -> {
+    private void configureProjectTable() {
+        projectTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        projectTable.setRowHeight(22);
+        projectTable.setFillsViewportHeight(true);
+        projectTable.setAutoCreateRowSorter(true);
+        projectTable.getTableHeader().setReorderingAllowed(false);
+        projectTable.setShowGrid(false);
+        projectTable.setIntercellSpacing(new java.awt.Dimension(0, 0));
+        TableColumn nameColumn = projectTable.getColumnModel().getColumn(0);
+        TableColumn pathColumn = projectTable.getColumnModel().getColumn(1);
+        nameColumn.setPreferredWidth(140);
+        pathColumn.setPreferredWidth(320);
+        projectTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 updateRemoveProjectEnabled();
             }
         });
-        projectList.addMouseListener(new MouseAdapter() {
+        projectTable.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (e.getButton() == MouseEvent.BUTTON1 && e.getClickCount() == 2) {
-                    openSelectedProject();
+                    int viewRow = projectTable.rowAtPoint(e.getPoint());
+                    if (viewRow >= 0) {
+                        projectTable.getSelectionModel().setSelectionInterval(viewRow, viewRow);
+                        openSelectedProject();
+                    }
                 }
             }
 
@@ -407,7 +347,7 @@ public final class FileTreePanel extends JPanel {
                 maybeShowProjectPopup(e);
             }
         });
-        projectList.addKeyListener(new KeyAdapter() {
+        projectTable.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
                 if (e.getKeyCode() == KeyEvent.VK_ENTER) {
@@ -416,12 +356,15 @@ public final class FileTreePanel extends JPanel {
                 } else if (e.getKeyCode() == KeyEvent.VK_DELETE) {
                     forgetSelectedProject();
                     e.consume();
+                } else if (e.getKeyCode() == KeyEvent.VK_F2) {
+                    renameSelectedProject();
+                    e.consume();
                 }
             }
         });
-        projectList.getInputMap(JComponent.WHEN_FOCUSED)
+        projectTable.getInputMap(JComponent.WHEN_FOCUSED)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "openProject");
-        projectList.getActionMap().put("openProject", new AbstractAction() {
+        projectTable.getActionMap().put("openProject", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 openSelectedProject();
@@ -488,18 +431,28 @@ public final class FileTreePanel extends JPanel {
         if (!e.isPopupTrigger()) {
             return;
         }
-        int index = projectList.locationToIndex(e.getPoint());
-        if (index >= 0) {
-            projectList.setSelectedIndex(index);
+        int viewRow = projectTable.rowAtPoint(e.getPoint());
+        if (viewRow >= 0) {
+            projectTable.getSelectionModel().setSelectionInterval(viewRow, viewRow);
         }
-        ProjectEntry selected = projectList.getSelectedValue();
+        ProjectEntry selected = selectedProjectEntry();
         if (selected == null || selected.path() == null) {
             return;
         }
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem open = new JMenuItem("開く");
-        open.addActionListener(ev -> openSelectedProject());
-        menu.add(open);
+        JMenuItem openFiles = new JMenuItem("ファイルタブで開く");
+        openFiles.addActionListener(ev -> openSelectedProject());
+        menu.add(openFiles);
+        JMenuItem openSearch = new JMenuItem("検索タブで開く");
+        openSearch.addActionListener(ev -> openSelectedProjectInSearch());
+        menu.add(openSearch);
+        JMenuItem openQuick = new JMenuItem("ファイル選択ダイアログを開く");
+        openQuick.addActionListener(ev -> openSelectedProjectQuickOpen());
+        menu.add(openQuick);
+        menu.addSeparator();
+        JMenuItem rename = new JMenuItem("名前を変更");
+        rename.addActionListener(ev -> renameSelectedProject());
+        menu.add(rename);
         JMenuItem explorer = new JMenuItem("エクスプローラーで開く");
         Path folder = selected.path();
         explorer.addActionListener(ev -> openExternally(folder));
@@ -507,7 +460,7 @@ public final class FileTreePanel extends JPanel {
         JMenuItem remove = new JMenuItem("一覧から削除");
         remove.addActionListener(ev -> forgetSelectedProject());
         menu.add(remove);
-        menu.show(projectList, e.getX(), e.getY());
+        menu.show(projectTable, e.getX(), e.getY());
     }
 
     private void maybeShowTreePopup(MouseEvent e) {
@@ -526,24 +479,46 @@ public final class FileTreePanel extends JPanel {
     }
 
     private void openSelectedProject() {
-        ProjectEntry entry = projectList.getSelectedValue();
-        if (entry == null || entry.path() == null) {
+        Path path = selectedProjectPath();
+        if (path == null) {
             return;
         }
-        if (root == null || !root.equals(entry.path())) {
-            onSelectProject.accept(entry.path());
+        if (root == null || !root.equals(path)) {
+            onSelectProject.accept(path);
+        } else {
+            tabs.setSelectedIndex(TAB_FILES);
         }
-        tabs.setSelectedIndex(TAB_FILES);
+    }
+
+    private void openSelectedProjectInSearch() {
+        Path path = selectedProjectPath();
+        if (path == null) {
+            return;
+        }
+        onOpenProjectInSearch.accept(path);
+    }
+
+    private void openSelectedProjectQuickOpen() {
+        Path path = selectedProjectPath();
+        if (path == null) {
+            return;
+        }
+        onOpenProjectQuickOpen.accept(path);
+    }
+
+    private Path selectedProjectPath() {
+        ProjectEntry entry = selectedProjectEntry();
+        return entry == null ? null : entry.path();
     }
 
     private void forgetSelectedProject() {
-        ProjectEntry entry = projectList.getSelectedValue();
+        ProjectEntry entry = selectedProjectEntry();
         if (entry == null || entry.path() == null) {
             return;
         }
         int answer = JOptionPane.showConfirmDialog(
                 this,
-                "一覧から削除しますか？\n" + entry.path(),
+                "一覧から削除しますか？\n" + entry.label() + "\n" + entry.path(),
                 "プロジェクトを削除",
                 JOptionPane.YES_NO_OPTION,
                 JOptionPane.QUESTION_MESSAGE
@@ -555,8 +530,17 @@ public final class FileTreePanel extends JPanel {
     }
 
     private void updateRemoveProjectEnabled() {
-        ProjectEntry selected = projectList.getSelectedValue();
+        ProjectEntry selected = selectedProjectEntry();
         removeProjectBtn.setEnabled(selected != null && selected.path() != null);
+    }
+
+    private ProjectEntry selectedProjectEntry() {
+        int viewRow = projectTable.getSelectedRow();
+        if (viewRow < 0) {
+            return null;
+        }
+        int modelRow = projectTable.convertRowIndexToModel(viewRow);
+        return projectTableModel.entryAt(modelRow);
     }
 
     private void showContextMenu(int x, int y, Path selected) {
@@ -688,6 +672,16 @@ public final class FileTreePanel extends JPanel {
         };
     }
 
+    public void setOnOpenProjectInSearch(Consumer<Path> onOpenProjectInSearch) {
+        this.onOpenProjectInSearch = onOpenProjectInSearch != null ? onOpenProjectInSearch : p -> {
+        };
+    }
+
+    public void setOnOpenProjectQuickOpen(Consumer<Path> onOpenProjectQuickOpen) {
+        this.onOpenProjectQuickOpen = onOpenProjectQuickOpen != null ? onOpenProjectQuickOpen : p -> {
+        };
+    }
+
     public void setOnBrowseFolder(Runnable onBrowseFolder) {
         this.onBrowseFolder = onBrowseFolder != null ? onBrowseFolder : () -> {
         };
@@ -698,54 +692,51 @@ public final class FileTreePanel extends JPanel {
         };
     }
 
+    public void setOnProjectNamesChanged(Runnable onProjectNamesChanged) {
+        this.onProjectNamesChanged = onProjectNamesChanged != null ? onProjectNamesChanged : () -> {
+        };
+    }
+
     public void setRoot(Path root) {
         this.root = root == null ? null : root.toAbsolutePath().normalize();
+        if (this.root != null) {
+            ProjectCatalog.ensureRegistered(this.root);
+        }
         refreshProjects(this.root);
         refresh();
         tabs.setSelectedIndex(this.root == null ? TAB_PROJECTS : TAB_FILES);
     }
 
     /**
-     * Rebuilds the project list from {@link RecentItems} and selects {@code current}.
+     * Rebuilds the project table from {@link ProjectCatalog} and selects {@code current}.
      */
     public void refreshProjects(Path current) {
         Path selected = current == null ? null : current.toAbsolutePath().normalize();
         LinkedHashSet<Path> folders = new LinkedHashSet<>();
         if (selected != null && Files.isDirectory(selected)) {
             folders.add(selected);
+            ProjectCatalog.ensureRegistered(selected);
         }
-        folders.addAll(RecentItems.folders());
+        for (ProjectCatalog.Project project : ProjectCatalog.all()) {
+            folders.add(project.path());
+        }
 
         List<ProjectEntry> entries = new ArrayList<>();
         for (Path folder : folders) {
-            entries.add(new ProjectEntry(folder, folderLabel(folder)));
+            entries.add(new ProjectEntry(folder, ProjectCatalog.nameOf(folder)));
         }
         entries.sort(Comparator
-                .comparing(FileTreePanel::folderSortKey, String.CASE_INSENSITIVE_ORDER)
+                .comparing(ProjectEntry::label, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(e -> e.path().toString(), String.CASE_INSENSITIVE_ORDER));
         allProjects = List.copyOf(entries);
         rebuildProjectList();
 
         if (selected != null) {
-            for (int i = 0; i < projectModel.getSize(); i++) {
-                ProjectEntry entry = projectModel.getElementAt(i);
-                if (entry.path() != null && selected.equals(entry.path())) {
-                    projectList.setSelectedIndex(i);
-                    SearchHistory.rememberLast(
-                            SearchHistory.Kind.EXPLORER_FILE_PROJECT, ProjectLabels.display(selected));
-                    reloadHistory(projectChooser, projectChooserHistory, SearchHistory.Kind.EXPLORER_FILE_PROJECT);
-                    setProjectChooserPath(selected);
-                    updateRemoveProjectEnabled();
-                    return;
-                }
-            }
-            SearchHistory.rememberLast(
-                    SearchHistory.Kind.EXPLORER_FILE_PROJECT, ProjectLabels.display(selected));
-            reloadHistory(projectChooser, projectChooserHistory, SearchHistory.Kind.EXPLORER_FILE_PROJECT);
-            setProjectChooserPath(selected);
+            selectProjectPath(selected);
+            setProjectNameLabel(selected);
         } else {
-            projectList.clearSelection();
-            setProjectChooserPath(null);
+            projectTable.clearSelection();
+            setProjectNameLabel(null);
         }
         updateRemoveProjectEnabled();
     }
@@ -755,36 +746,46 @@ public final class FileTreePanel extends JPanel {
      * Used as the initial project in Quick Open.
      */
     public Path preferredProjectPath() {
-        ProjectEntry selected = projectList.getSelectedValue();
+        ProjectEntry selected = selectedProjectEntry();
         if (selected != null && selected.path() != null) {
             return selected.path();
         }
         return root;
     }
 
-    private static String folderSortKey(ProjectEntry entry) {
-        Path name = entry.path().getFileName();
-        return name == null ? entry.path().toString() : name.toString();
-    }
-
     private void rebuildProjectList() {
         String filter = comboText(projectFilterField).toLowerCase(Locale.ROOT);
-        ProjectEntry previous = projectList.getSelectedValue();
-        projectModel.clear();
+        ProjectEntry previous = selectedProjectEntry();
+        List<ProjectEntry> visible = new ArrayList<>();
         for (ProjectEntry entry : allProjects) {
             if (filter.isEmpty() || matchesProject(entry, filter)) {
-                projectModel.addElement(entry);
+                visible.add(entry);
             }
         }
+        projectTableModel.setEntries(visible);
         if (previous != null) {
-            for (int i = 0; i < projectModel.getSize(); i++) {
-                if (sameProject(previous, projectModel.getElementAt(i))) {
-                    projectList.setSelectedIndex(i);
-                    break;
-                }
-            }
+            selectProjectPath(previous.path());
         }
         updateRemoveProjectEnabled();
+    }
+
+    private void selectProjectPath(Path path) {
+        if (path == null) {
+            projectTable.clearSelection();
+            return;
+        }
+        Path abs = path.toAbsolutePath().normalize();
+        for (int i = 0; i < projectTableModel.getRowCount(); i++) {
+            ProjectEntry entry = projectTableModel.entryAt(i);
+            if (entry != null && abs.equals(entry.path())) {
+                int viewRow = projectTable.convertRowIndexToView(i);
+                if (viewRow >= 0) {
+                    projectTable.getSelectionModel().setSelectionInterval(viewRow, viewRow);
+                    projectTable.scrollRectToVisible(projectTable.getCellRect(viewRow, 0, true));
+                }
+                return;
+            }
+        }
     }
 
     private static boolean matchesProject(ProjectEntry entry, String filterLower) {
@@ -794,15 +795,42 @@ public final class FileTreePanel extends JPanel {
         return entry.label().toLowerCase(Locale.ROOT).contains(filterLower);
     }
 
-    private static boolean sameProject(ProjectEntry a, ProjectEntry b) {
-        if (a.path() == null || b.path() == null) {
-            return false;
+    private void renameSelectedProject() {
+        ProjectEntry entry = selectedProjectEntry();
+        if (entry == null || entry.path() == null) {
+            return;
         }
-        return a.path().equals(b.path());
+        Object input = JOptionPane.showInputDialog(
+                this,
+                "プロジェクト名:",
+                "名前の変更",
+                JOptionPane.PLAIN_MESSAGE,
+                null,
+                null,
+                entry.label());
+        if (input == null) {
+            return;
+        }
+        renameProjectPath(entry.path(), input.toString());
     }
 
-    private static String folderLabel(Path folder) {
-        return ProjectLabels.display(folder);
+    private void renameProjectPath(Path path, String newName) {
+        if (path == null) {
+            return;
+        }
+        if (!ProjectCatalog.rename(path, newName)) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "同じプロジェクト名が既に使われています。",
+                    "名前の変更",
+                    JOptionPane.WARNING_MESSAGE);
+            refreshProjects(root);
+            selectProjectPath(path);
+            return;
+        }
+        refreshProjects(root != null ? root : path);
+        selectProjectPath(path);
+        onProjectNamesChanged.run();
     }
 
     public Path getRoot() {
@@ -1020,6 +1048,58 @@ public final class FileTreePanel extends JPanel {
         @Override
         public String toString() {
             return label;
+        }
+    }
+
+    private final class ProjectTableModel extends AbstractTableModel {
+        private final List<ProjectEntry> entries = new ArrayList<>();
+        private final String[] columns = {"プロジェクト名", "フォルダパス"};
+
+        void setEntries(List<ProjectEntry> next) {
+            entries.clear();
+            entries.addAll(next);
+            fireTableDataChanged();
+        }
+
+        ProjectEntry entryAt(int row) {
+            if (row < 0 || row >= entries.size()) {
+                return null;
+            }
+            return entries.get(row);
+        }
+
+        @Override
+        public int getRowCount() {
+            return entries.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return columns.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return columns[column];
+        }
+
+        @Override
+        public Class<?> getColumnClass(int columnIndex) {
+            return String.class;
+        }
+
+        @Override
+        public boolean isCellEditable(int rowIndex, int columnIndex) {
+            return false;
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            ProjectEntry entry = entryAt(rowIndex);
+            if (entry == null) {
+                return "";
+            }
+            return columnIndex == 0 ? entry.label() : entry.path().toString();
         }
     }
 }

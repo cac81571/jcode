@@ -48,8 +48,7 @@ public final class QuickOpenDialog extends JDialog {
 
     private static final int RESULT_LIMIT = 80;
 
-    private final DefaultComboBoxModel<String> projectHistory = new DefaultComboBoxModel<>();
-    private final JComboBox<String> projectField = new JComboBox<>(projectHistory);
+    private final JLabel projectNameLabel = new JLabel(" ");
     private final DefaultComboBoxModel<String> queryHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> folderHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> extensionHistory = new DefaultComboBoxModel<>();
@@ -65,7 +64,6 @@ public final class QuickOpenDialog extends JDialog {
     private List<Path> indexed = List.of();
     private int filterSeq;
     private int indexSeq;
-    private boolean syncingProject;
 
     public QuickOpenDialog(Frame owner, Path initialProject, Consumer<Path> onOpen) {
         super(owner, "ファイルを開く", true);
@@ -77,14 +75,6 @@ public final class QuickOpenDialog extends JDialog {
         setLocationRelativeTo(owner);
         setMinimumSize(new Dimension(420, 280));
 
-        configureHistoryCombo(
-                projectField,
-                projectHistory,
-                SearchHistory.Kind.QUICK_OPEN_PROJECT,
-                "プロジェクト名 - パス…",
-                "プロジェクト名 - パス。履歴から選択可 / Enter で切替",
-                "プロジェクト履歴をクリア");
-        configureProjectFieldActions();
         configureHistoryCombo(
                 queryField,
                 queryHistory,
@@ -107,15 +97,7 @@ public final class QuickOpenDialog extends JDialog {
                 "例: java, xml",
                 "拡張子。カンマ区切りで複数（ドットは不要）。履歴から選択可",
                 "拡張子履歴をクリア");
-        if (workspaceRoot != null) {
-            SearchHistory.rememberLast(
-                    SearchHistory.Kind.QUICK_OPEN_PROJECT, ProjectLabels.display(workspaceRoot));
-            reloadHistory(projectField, projectHistory, SearchHistory.Kind.QUICK_OPEN_PROJECT);
-            setProjectFieldPath(workspaceRoot);
-        } else {
-            showLastValue(projectField, SearchHistory.Kind.QUICK_OPEN_PROJECT);
-            applyProjectField(false);
-        }
+        setProjectNameLabel(workspaceRoot);
         showLastValue(queryField, SearchHistory.Kind.QUICK_OPEN_FILENAME);
         showLastValue(folderField, SearchHistory.Kind.QUICK_OPEN_FOLDER);
         showLastValue(extensionField, SearchHistory.Kind.QUICK_OPEN_EXTENSION);
@@ -129,20 +111,17 @@ public final class QuickOpenDialog extends JDialog {
         status.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         status.setFont(UiFonts.ui(11.5f));
 
-        JPanel projectRow = labeledField("プロジェクト", projectField);
         JPanel folderRow = labeledField("フォルダ", folderField);
         JPanel extensionRow = labeledField("拡張子", extensionField);
-        JPanel filters = new JPanel(new BorderLayout(8, 0));
-        filters.add(folderRow, BorderLayout.CENTER);
-        filters.add(extensionRow, BorderLayout.EAST);
+        JPanel filterRow = new JPanel(new BorderLayout(8, 0));
+        filterRow.add(projectNameLabel, BorderLayout.WEST);
+        filterRow.add(folderRow, BorderLayout.CENTER);
+        filterRow.add(extensionRow, BorderLayout.EAST);
 
         JPanel north = new JPanel(new BorderLayout(0, 6));
         north.setBorder(BorderFactory.createEmptyBorder(10, 10, 6, 10));
-        north.add(projectRow, BorderLayout.NORTH);
-        JPanel queryAndFilters = new JPanel(new BorderLayout(0, 6));
-        queryAndFilters.add(queryField, BorderLayout.NORTH);
-        queryAndFilters.add(filters, BorderLayout.CENTER);
-        north.add(queryAndFilters, BorderLayout.CENTER);
+        north.add(filterRow, BorderLayout.NORTH);
+        north.add(queryField, BorderLayout.CENTER);
 
         JPanel root = new JPanel(new BorderLayout());
         root.add(north, BorderLayout.NORTH);
@@ -172,7 +151,6 @@ public final class QuickOpenDialog extends JDialog {
 
             @Override
             public void windowClosed(java.awt.event.WindowEvent e) {
-                SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_PROJECT, comboText(projectField));
                 SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_FILENAME, comboText(queryField));
                 SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_FOLDER, comboText(folderField));
                 SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_EXTENSION, comboText(extensionField));
@@ -180,52 +158,15 @@ public final class QuickOpenDialog extends JDialog {
         });
     }
 
-    private void configureProjectFieldActions() {
-        editorOf(projectField).addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                if (e.getKeyCode() == KeyEvent.VK_ENTER && !projectField.isPopupVisible()) {
-                    applyProjectField(true);
-                    e.consume();
-                }
-            }
-        });
-        projectField.addActionListener(e -> {
-            if (syncingProject || !"comboBoxChanged".equals(e.getActionCommand())) {
-                return;
-            }
-            if (projectField.isPopupVisible()) {
-                return;
-            }
-            applyProjectField(true);
-        });
-    }
-
-    private void applyProjectField(boolean reindexIfChanged) {
-        if (syncingProject) {
-            return;
-        }
-        Path path = ProjectLabels.parseDirectory(comboText(projectField));
-        if (path == null) {
-            return;
-        }
-        boolean changed = workspaceRoot == null || !workspaceRoot.equals(path);
-        workspaceRoot = path;
-        setProjectFieldPath(path);
-        SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_PROJECT, ProjectLabels.display(path));
-        reloadHistory(projectField, projectHistory, SearchHistory.Kind.QUICK_OPEN_PROJECT);
-        setProjectFieldPath(path);
-        if (reindexIfChanged && changed) {
-            indexFiles();
-        }
-    }
-
-    private void setProjectFieldPath(Path folder) {
-        syncingProject = true;
-        try {
-            setComboEditorText(projectField, ProjectLabels.display(folder));
-        } finally {
-            syncingProject = false;
+    private void setProjectNameLabel(Path folder) {
+        String value = ProjectLabels.display(folder);
+        if (value.isBlank()) {
+            projectNameLabel.setText("プロジェクト未選択");
+            projectNameLabel.setToolTipText(null);
+        } else {
+            projectNameLabel.setText(value);
+            projectNameLabel.setToolTipText(
+                    folder == null ? null : folder.toAbsolutePath().normalize().toString());
         }
     }
 
@@ -254,8 +195,7 @@ public final class QuickOpenDialog extends JDialog {
                     return;
                 }
                 int idx = list.getSelectedIndex();
-                if (projectField.isPopupVisible()
-                        || queryField.isPopupVisible()
+                if (queryField.isPopupVisible()
                         || folderField.isPopupVisible()
                         || extensionField.isPopupVisible()) {
                     return;

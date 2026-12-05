@@ -13,6 +13,7 @@ import com.jcode.service.WorkspaceSearch;
 import com.jcode.ui.ClipboardPaths;
 import com.jcode.ui.PathEllipsis;
 import com.jcode.ui.ThemeManager;
+import com.jcode.ui.explorer.ProjectLabels;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
@@ -40,6 +41,7 @@ import javax.swing.JTextField;
 import javax.swing.JTree;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.text.JTextComponent;
 import javax.swing.tree.DefaultMutableTreeNode;
@@ -59,6 +61,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -82,6 +85,7 @@ public final class SearchSidebar extends JPanel {
     private final DefaultComboBoxModel<String> excludeFileHistoryModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> excludeDirHistoryModel = new DefaultComboBoxModel<>();
     private final JComboBox<String> queryField = new JComboBox<>(historyModel);
+    private final JLabel projectNameLabel = new JLabel(" ");
     private final JTextField replaceField = new JTextField();
     private final JComboBox<String> includeFileField = new JComboBox<>(includeFileHistoryModel);
     private final JComboBox<String> includeDirField = new JComboBox<>(includeDirHistoryModel);
@@ -156,6 +160,7 @@ public final class SearchSidebar extends JPanel {
         queryField.setEditable(true);
         queryField.setToolTipText("検索キーワード（履歴から選択可 / 右クリックで履歴クリア）");
         setComboPlaceholder(queryField, "検索キーワード…");
+        configureProjectNameLabel();
         configureFilter(
                 includeFileField,
                 "対象ファイル（カンマ区切りの glob。空ならすべて）",
@@ -189,16 +194,8 @@ public final class SearchSidebar extends JPanel {
         opts.add(wholeWord);
         opts.add(regex);
 
-        JButton extensionsBtn = new JButton("対象拡張子…");
-        extensionsBtn.setToolTipText("Include(file) が空のときに検索する拡張子");
-        extensionsBtn.addActionListener(e -> {
-            if (SearchExtensionsDialog.show(this) && !searching) {
-                summary.setText("検索の対象拡張子を保存しました");
-            }
-        });
-
-        JPanel titleRow = new JPanel(new BorderLayout());
-        titleRow.add(extensionsBtn, BorderLayout.WEST);
+        JPanel titleRow = new JPanel(new BorderLayout(8, 0));
+        titleRow.add(projectNameLabel, BorderLayout.WEST);
         titleRow.add(opts, BorderLayout.EAST);
 
         replaceField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "置換文字列");
@@ -325,6 +322,8 @@ public final class SearchSidebar extends JPanel {
 
         setupResultsTree();
         setupResultsTable();
+        refreshProjectLabels();
+        SwingUtilities.invokeLater(this::refreshProjectLabels);
 
         JPanel summaryStatus = new JPanel(new BorderLayout(8, 0));
         summaryStatus.add(summary, BorderLayout.CENTER);
@@ -545,6 +544,30 @@ public final class SearchSidebar extends JPanel {
         reloadComboHistory(queryField, historyModel, SearchHistory.Kind.QUERY);
     }
 
+    private void configureProjectNameLabel() {
+        projectNameLabel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
+        refreshProjectLabels();
+    }
+
+    /** Refreshes the project name after workspace open / Project-tab renames. */
+    public void refreshProjectLabels() {
+        Path current = workspaceRoot.get();
+        String value = ProjectLabels.display(current);
+        if (value.isBlank()) {
+            projectNameLabel.setText("プロジェクト未選択");
+            projectNameLabel.setToolTipText("プロジェクトタブでプロジェクトを開いてください");
+        } else {
+            projectNameLabel.setText(value);
+            projectNameLabel.setToolTipText(
+                    current == null ? null : current.toAbsolutePath().normalize().toString());
+        }
+    }
+
+    private Path resolveSearchRoot() {
+        Path fromWorkspace = workspaceRoot.get();
+        return fromWorkspace == null ? null : fromWorkspace.toAbsolutePath().normalize();
+    }
+
     private void configureFilter(
             JComboBox<String> field,
             String tip,
@@ -643,7 +666,7 @@ public final class SearchSidebar extends JPanel {
 
         boolean onlyOpen = openFileOnly.isSelected();
         ActiveFile open = onlyOpen ? activeFile.get() : null;
-        Path root = workspaceRoot.get();
+        Path root = resolveSearchRoot();
         if (onlyOpen) {
             if (open == null || open.path() == null) {
                 stopActiveSearch();
@@ -671,6 +694,7 @@ public final class SearchSidebar extends JPanel {
         SearchHistory.remember(SearchHistory.Kind.EXCLUDE_DIR, excludeDirs);
         reloadHistoryModel();
         reloadFilterHistoryModels();
+        refreshProjectLabels();
         queryField.getEditor().setItem(query);
         includeFileField.getEditor().setItem(includeFiles);
         includeDirField.getEditor().setItem(includeDirs);
@@ -949,7 +973,7 @@ public final class SearchSidebar extends JPanel {
             summary.setText("ヒットしたファイルがありません");
             return;
         }
-        Path root = workspaceRoot.get();
+        Path root = resolveSearchRoot();
         StringBuilder value = new StringBuilder();
         int count = 0;
         for (SearchFileGroup group : lastGroups) {
@@ -985,7 +1009,7 @@ public final class SearchSidebar extends JPanel {
             summary.setText("先に検索してください");
             return;
         }
-        Path root = workspaceRoot.get();
+        Path root = resolveSearchRoot();
         if (root == null) {
             summary.setText("フォルダを開いてください");
             return;
@@ -1074,7 +1098,7 @@ public final class SearchSidebar extends JPanel {
             ));
             return;
         }
-        String report = SearchReportBuilder.build(lastQuery, workspaceRoot.get(), lastGroups, context);
+        String report = SearchReportBuilder.build(lastQuery, resolveSearchRoot(), lastGroups, context);
         onOpenInEditor.accept(new SearchEditorRequest(
                 title,
                 report,
@@ -1193,7 +1217,7 @@ public final class SearchSidebar extends JPanel {
             }
             Object user = node.getUserObject();
             if (user instanceof SearchFileGroup group) {
-                Path ws = workspaceRoot.get();
+                Path ws = resolveSearchRoot();
                 fileRow.setData(group.fileName(), PathEllipsis.middle(group.relativeDir(ws), PATH_MAX), group.hitCount());
                 fileRow.setSelected(sel);
                 fileRow.setRowWidth(availableRowWidth(tree, node));

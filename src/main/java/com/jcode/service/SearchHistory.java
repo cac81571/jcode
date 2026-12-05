@@ -22,7 +22,8 @@ public final class SearchHistory {
         EXPLORER_PROJECT_FILTER("explorer.project.filter"),
         EXPLORER_FILE_FILTER("explorer.file.filter"),
         EXPLORER_FILE_PROJECT("explorer.file.project"),
-        QUICK_OPEN_PROJECT("quickopen.project");
+        QUICK_OPEN_PROJECT("quickopen.project"),
+        SEARCH_PROJECT("search.project");
 
         private final String key;
 

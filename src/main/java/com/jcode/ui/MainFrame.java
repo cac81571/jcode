@@ -2,6 +2,7 @@ package com.jcode.ui;
 
 import com.jcode.service.ExternalOpener;
 import com.jcode.service.GitService;
+import com.jcode.service.ProjectCatalog;
 import com.jcode.service.RecentItems;
 import com.jcode.service.RipgrepLocator;
 import com.jcode.service.SakuraLauncher;
@@ -53,7 +54,7 @@ public final class MainFrame extends JFrame {
 
     private final FileTreePanel fileTree = new FileTreePanel();
     private final EditorTabManager editors = new EditorTabManager();
-    private final SearchTabs searchTabs = new SearchTabs(this::getWorkspaceRoot);
+    private final SearchTabs searchTabs = new SearchTabs(fileTree::getRoot);
     private final GitPanel gitPanel = new GitPanel();
     private final FileHistoryPanel fileHistoryPanel = new FileHistoryPanel();
     private final JavaOutlinePanel javaOutlinePanel = new JavaOutlinePanel();
@@ -137,6 +138,7 @@ public final class MainFrame extends JFrame {
         this.workspaceRoot = root;
         RecentItems.rememberFolder(root);
         fileTree.setRoot(root);
+        searchTabs.refreshProjectLabels();
         setTitle("jcode — " + root.getFileName());
         statusBar.setLeft(root.toString());
         refreshRecentMenu();
@@ -148,7 +150,7 @@ public final class MainFrame extends JFrame {
             return;
         }
         Path removed = folder.toAbsolutePath().normalize();
-        RecentItems.forgetFolder(removed);
+        ProjectCatalog.forget(removed);
         if (workspaceRoot != null && workspaceRoot.equals(removed)) {
             List<Path> remaining = RecentItems.folders();
             if (!remaining.isEmpty()) {
@@ -158,12 +160,15 @@ public final class MainFrame extends JFrame {
             }
             return;
         }
+        fileTree.refreshProjects(workspaceRoot);
+        searchTabs.refreshProjectLabels();
         refreshRecentMenu();
     }
 
     private void clearWorkspace() {
         workspaceRoot = null;
         fileTree.setRoot(null);
+        searchTabs.refreshProjectLabels();
         setTitle("jcode");
         statusBar.setLeft("フォルダを開いてください");
         refreshRecentMenu();
@@ -419,8 +424,11 @@ public final class MainFrame extends JFrame {
         fileTree.setOnShowFileHistory(this::showFileHistory);
         fileTree.setOnSearchDirectory(this::searchInDirectory);
         fileTree.setOnSelectProject(this::openWorkspace);
+        fileTree.setOnOpenProjectInSearch(this::openProjectInSearch);
+        fileTree.setOnOpenProjectQuickOpen(this::openProjectQuickOpen);
         fileTree.setOnBrowseFolder(this::openFolder);
         fileTree.setOnForgetProject(this::forgetProject);
+        fileTree.setOnProjectNamesChanged(searchTabs::refreshProjectLabels);
         searchTabs.setActiveFileSupplier(() -> {
             CodeEditorPane editor = editors.getActiveEditor();
             if (editor == null || editor.isVirtual()) {
@@ -529,6 +537,23 @@ public final class MainFrame extends JFrame {
         }
     }
 
+    private void openProjectInSearch(Path folder) {
+        if (folder == null || !Files.isDirectory(folder)) {
+            return;
+        }
+        openWorkspace(folder);
+        activityBar.setSelectedComponent(searchTabs);
+        searchTabs.focusSearch();
+    }
+
+    private void openProjectQuickOpen(Path folder) {
+        if (folder == null || !Files.isDirectory(folder)) {
+            return;
+        }
+        openWorkspace(folder);
+        showQuickOpen(folder);
+    }
+
     private void showQuickOpen() {
         Path initial = fileTree.preferredProjectPath();
         if (initial == null) {
@@ -537,13 +562,17 @@ public final class MainFrame extends JFrame {
                 initial = recent.get(0);
             }
         }
-        if (initial == null || !Files.isDirectory(initial)) {
+        showQuickOpen(initial);
+    }
+
+    private void showQuickOpen(Path project) {
+        if (project == null || !Files.isDirectory(project)) {
             JOptionPane.showMessageDialog(this, "先にフォルダを開いてください。",
                     "ファイルを開く", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         activityBar.setSelectedComponent(fileTree);
-        QuickOpenDialog dialog = new QuickOpenDialog(this, initial, this::openFile);
+        QuickOpenDialog dialog = new QuickOpenDialog(this, project, this::openFile);
         dialog.setVisible(true);
     }
 
