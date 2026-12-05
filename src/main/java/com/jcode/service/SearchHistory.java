@@ -18,7 +18,9 @@ public final class SearchHistory {
         EXCLUDE_DIR("search.exclude.dir"),
         QUICK_OPEN_FILENAME("quickopen.filename"),
         QUICK_OPEN_FOLDER("quickopen.folder"),
-        QUICK_OPEN_EXTENSION("quickopen.extension");
+        QUICK_OPEN_EXTENSION("quickopen.extension"),
+        EXPLORER_PROJECT_FILTER("explorer.project.filter"),
+        EXPLORER_FILE_FILTER("explorer.file.filter");
 
         private final String key;
 
