@@ -83,4 +83,28 @@ class FilePathFilterTest {
         assertTrue(filter.accept(root, java));
         assertFalse(filter.accept(root, txt));
     }
+
+    @Test
+    void fileIncludeWithoutExtensionMatchesAnyExtension() throws Exception {
+        Path beanJava = Files.writeString(root.resolve("LegacyReportBean.java"), "x");
+        Path beanXml = Files.writeString(root.resolve("LegacyReportBean.xml"), "x");
+        Path dao = Files.writeString(root.resolve("CustomerDao.java"), "x");
+
+        FilePathFilter filter = FilePathFilter.parse("*Bean", null, null, null);
+
+        assertTrue(filter.accept(root, beanJava));
+        assertTrue(filter.accept(root, beanXml));
+        assertFalse(filter.accept(root, dao));
+    }
+
+    @Test
+    void fileIncludeWithoutExtensionPlusExtInclude() throws Exception {
+        Path beanJava = Files.writeString(root.resolve("LegacyReportBean.java"), "x");
+        Path beanXml = Files.writeString(root.resolve("LegacyReportBean.xml"), "x");
+
+        FilePathFilter filter = FilePathFilter.parse("*Bean", null, null, null, "java", null);
+
+        assertTrue(filter.accept(root, beanJava));
+        assertFalse(filter.accept(root, beanXml));
+    }
 }

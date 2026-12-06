@@ -13,6 +13,8 @@ import java.util.Set;
 /**
  * Include / exclude globs split by files, directories, and extensions.
  * File and extension includes are ANDed; excludes of either kind reject a path.
+ * File globs also match the path with the final extension stripped, so {@code *Bean}
+ * matches {@code LegacyReportBean.java} (use Ext Include/Exclude to constrain type).
  * Patterns are comma- or semicolon-separated. A bare {@code *.java} or {@code src}
  * matches in any directory, including the search root (Java's {@code **}/{@code x}
  * alone does not match a root-level {@code x}, so both forms are registered).
@@ -93,20 +95,27 @@ public final class FilePathFilter {
 
     public boolean accept(Path root, Path file) {
         String relative = relativize(root, file);
+        String stem = stripFileExtension(relative);
         String ext = extensionOf(relative);
-        if (matchesAny(excludeFiles, relative) || underMatchingDir(relative, excludeDirs, excludeDirNames)) {
+        if (matchesFileGlob(excludeFiles, relative, stem)
+                || underMatchingDir(relative, excludeDirs, excludeDirNames)) {
             return false;
         }
         if (!excludeExts.isEmpty() && excludeExts.contains(ext)) {
             return false;
         }
-        if (!includeFiles.isEmpty() && !matchesAny(includeFiles, relative)) {
+        if (!includeFiles.isEmpty() && !matchesFileGlob(includeFiles, relative, stem)) {
             return false;
         }
         if (!includeExts.isEmpty() && !includeExts.contains(ext)) {
             return false;
         }
         return includeDirs.isEmpty() || underMatchingDir(relative, includeDirs, includeDirNames);
+    }
+
+    /** Full path, or same path with the final file extension removed. */
+    private static boolean matchesFileGlob(List<PathMatcher> matchers, String relative, String stem) {
+        return matchesAny(matchers, relative) || matchesAny(matchers, stem);
     }
 
     /**
@@ -203,16 +212,51 @@ public final class FilePathFilter {
         if (relative == null || relative.isEmpty()) {
             return "";
         }
-        String name = relative;
-        int slash = relative.lastIndexOf('/');
-        if (slash >= 0) {
-            name = relative.substring(slash + 1);
-        }
+        String name = fileName(relative);
         int dot = name.lastIndexOf('.');
-        if (dot < 0 || dot == name.length() - 1) {
+        if (dot <= 0 || dot == name.length() - 1) {
             return "";
         }
         return name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    /** {@code src/Foo.Bar.java} → {@code src/Foo.Bar}; extensionless names unchanged. */
+    static String stripFileExtension(String relative) {
+        if (relative == null || relative.isEmpty()) {
+            return relative == null ? "" : relative;
+        }
+        int slash = relative.lastIndexOf('/');
+        String dir = slash >= 0 ? relative.substring(0, slash + 1) : "";
+        String name = slash >= 0 ? relative.substring(slash + 1) : relative;
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0) {
+            return relative;
+        }
+        return dir + name.substring(0, dot);
+    }
+
+    private static String fileName(String relative) {
+        int slash = relative.lastIndexOf('/');
+        return slash >= 0 ? relative.substring(slash + 1) : relative;
+    }
+
+    /**
+     * True when the pattern's final path segment has no {@code .}, so it can match
+     * any extension ({@code *Bean} → also {@code *Bean.*} for ripgrep).
+     */
+    public static boolean isExtensionAgnosticFilePattern(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        String g = raw.trim().replace('\\', '/');
+        while (g.endsWith("/")) {
+            g = g.substring(0, g.length() - 1);
+        }
+        if (g.isEmpty()) {
+            return false;
+        }
+        String name = fileName(g);
+        return !name.isEmpty() && name.indexOf('.') < 0;
     }
 
     private static List<PathMatcher> parseGlobs(String text, List<String> dirNamesOut) {

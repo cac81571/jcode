@@ -76,7 +76,7 @@ final class RipgrepCommand {
             }
         } else if (dirIncludes.isEmpty()) {
             for (String pattern : fileIncludes) {
-                positive.add(toRgGlob(pattern));
+                addFileIncludeGlob(positive, pattern);
             }
         } else if (fileIncludes.isEmpty()) {
             if (extIncludes.isEmpty()) {
@@ -95,7 +95,7 @@ final class RipgrepCommand {
             for (String dir : dirIncludes) {
                 String dirPattern = dirGlob(dir);
                 for (String file : fileIncludes) {
-                    positive.add(combine(dirPattern, toRgGlob(file)));
+                    addFileIncludeGlob(positive, combine(dirPattern, toRgGlob(file)));
                 }
             }
         }
@@ -118,6 +118,18 @@ final class RipgrepCommand {
         }
         args.add("--glob");
         args.add(glob);
+    }
+
+    /** Extensionless File patterns also match {@code name.*} (Ext filters refine later). */
+    private static void addFileIncludeGlob(List<String> positive, String pattern) {
+        String glob = toRgGlob(pattern);
+        if (glob.isEmpty()) {
+            return;
+        }
+        positive.add(glob);
+        if (FilePathFilter.isExtensionAgnosticFilePattern(pattern)) {
+            positive.add(toRgGlob(pattern + ".*"));
+        }
     }
 
     static List<String> split(String text) {

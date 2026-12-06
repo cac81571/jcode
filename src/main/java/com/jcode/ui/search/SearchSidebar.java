@@ -176,13 +176,13 @@ public final class SearchSidebar extends JPanel {
         configureProjectChooser();
         configureFilter(
                 includeFileField,
-                "Files to include (comma-separated globs; empty = all). e.g. **/Foo.java, README*",
+                "Files to include (comma-separated globs; empty = all). Extension optional: *Bean matches Bean.java",
                 "Include",
                 SearchHistory.Kind.INCLUDE_FILE,
                 "Clear File Include history");
         configureFilter(
                 excludeFileField,
-                "Files to exclude (comma-separated globs). e.g. *.min.js, **/generated/**",
+                "Files to exclude (comma-separated globs). Extension optional: *Bean excludes Bean.java",
                 "Exclude",
                 SearchHistory.Kind.EXCLUDE_FILE,
                 "Clear File Exclude history");
