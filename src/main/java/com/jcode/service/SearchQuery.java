@@ -14,6 +14,18 @@ public final class SearchQuery {
     private SearchQuery() {
     }
 
+    public static boolean isAscii(String text) {
+        if (text == null) {
+            return true;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) > 0x7F) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
      * Literal OR terms from {@code query}. Regex mode returns the whole string as one term
      * (commas stay part of the pattern). Blank pieces are dropped.

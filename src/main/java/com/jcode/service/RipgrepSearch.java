@@ -6,8 +6,11 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -42,7 +45,10 @@ final class RipgrepSearch {
         Path root = request.root().toAbsolutePath().normalize();
         FilePathFilter filter = FilePathFilter.parse(
                 request.includeFiles(), request.includeDirs(), request.excludeFiles(), request.excludeDirs());
-        boolean asciiLiteral = !request.regex() && isAscii(request.query());
+        // ASCII queries skip the Shift_JIS pass: literals already match via raw bytes, and ASCII
+        // regexes like ".+dao." must not re-walk / re-decode the tree (that path hangs in the UI).
+        // Non-ASCII queries still scan non-UTF-8 files only under CP932.
+        boolean asciiQuery = isAscii(request.query());
         Emitter emitter = new Emitter(onBatch);
         Set<Path> utf8Files = new HashSet<>();
         Set<Path> notUtf8Files = new HashSet<>();
@@ -53,10 +59,11 @@ final class RipgrepSearch {
         boolean acceptRawLines = !request.regex();
 
         Pass first = runPass(
-                executable, request, null, handle, root, filter, emitter, seen, utf8Files, notUtf8Files, acceptRawLines);
+                executable, request, null, handle, root, filter, emitter, seen, utf8Files, notUtf8Files,
+                acceptRawLines, null);
         if (first.cancelled()) {
             emitter.flush();
-            return WorkspaceSearch.Outcome.cancelled(WorkspaceSearch.Engine.RIPGREP);
+            return WorkspaceSearch.Outcome.ofCancelled(WorkspaceSearch.Engine.RIPGREP);
         }
         if (first.failure() != null) {
             emitter.flush();
@@ -64,19 +71,26 @@ final class RipgrepSearch {
         }
 
         String suffix = "ripgrep";
-        if (!asciiLiteral) {
-            Pass second = runSjisPass(
-                    executable, request, handle, root, filter, emitter, seen, utf8Files, notUtf8Files);
-            if (second.cancelled()) {
+        if (!asciiQuery) {
+            List<Path> sjisFiles = listNonUtf8Files(root, filter, handle, utf8Files, notUtf8Files);
+            if (handle.isCancelled()) {
                 emitter.flush();
-                return WorkspaceSearch.Outcome.cancelled(WorkspaceSearch.Engine.RIPGREP);
+                return WorkspaceSearch.Outcome.ofCancelled(WorkspaceSearch.Engine.RIPGREP);
             }
-            if (second.failure() != null && !second.encodingUnsupported()) {
-                emitter.flush();
-                return WorkspaceSearch.Outcome.failed(second.failure());
-            }
-            if (second.encodingUnsupported()) {
-                suffix = "ripgrep · Shift_JIS unsupported";
+            if (!sjisFiles.isEmpty()) {
+                Pass second = runSjisPass(
+                        executable, request, handle, root, filter, emitter, seen, utf8Files, notUtf8Files, sjisFiles);
+                if (second.cancelled()) {
+                    emitter.flush();
+                    return WorkspaceSearch.Outcome.ofCancelled(WorkspaceSearch.Engine.RIPGREP);
+                }
+                if (second.failure() != null && !second.encodingUnsupported()) {
+                    emitter.flush();
+                    return WorkspaceSearch.Outcome.failed(second.failure());
+                }
+                if (second.encodingUnsupported()) {
+                    suffix = "ripgrep · Shift_JIS unsupported";
+                }
             }
         }
         emitter.flush();
@@ -92,17 +106,30 @@ final class RipgrepSearch {
             Emitter emitter,
             Set<String> seen,
             Set<Path> utf8Files,
-            Set<Path> notUtf8Files
+            Set<Path> notUtf8Files,
+            List<Path> sjisFiles
     ) throws IOException {
         int start = sjisEncodingIndex;
         for (int n = 0; n < SJIS_ENCODINGS.size(); n++) {
             int index = (start + n) % SJIS_ENCODINGS.size();
             String encoding = SJIS_ENCODINGS.get(index);
-            Pass pass = runPass(
-                    executable, request, encoding, handle, root, filter, emitter, seen,
-                    utf8Files, notUtf8Files, false);
+            Pass pass = Pass.ok();
+            for (List<Path> batch : batches(sjisFiles, 80)) {
+                if (handle.isCancelled()) {
+                    return Pass.stopped();
+                }
+                pass = runPass(
+                        executable, request, encoding, handle, root, filter, emitter, seen,
+                        utf8Files, notUtf8Files, false, batch);
+                if (pass.cancelled() || pass.encodingUnsupported() || pass.failure() != null) {
+                    break;
+                }
+            }
             if (pass.encodingUnsupported()) {
                 continue;
+            }
+            if (pass.cancelled() || pass.failure() != null) {
+                return pass;
             }
             sjisEncodingIndex = index;
             return pass;
@@ -121,14 +148,15 @@ final class RipgrepSearch {
             Set<String> seen,
             Set<Path> utf8Files,
             Set<Path> notUtf8Files,
-            boolean acceptRawLines
+            boolean acceptRawLines,
+            List<Path> onlyFiles
     ) throws IOException {
         if (handle.isCancelled()) {
             return Pass.stopped();
         }
         Path patternFile = writePatternFile(request.query(), request.regex());
         try {
-            List<String> command = RipgrepCommand.build(executable, request, encoding, patternFile);
+            List<String> command = RipgrepCommand.build(executable, request, encoding, patternFile, onlyFiles);
             ProcessBuilder builder = new ProcessBuilder(command);
             builder.directory(root.toFile());
             builder.redirectErrorStream(false);
@@ -275,6 +303,67 @@ final class RipgrepSearch {
         return false;
     }
 
+    /**
+     * Files that need the Windows-31J pass. UTF-8 projects return empty quickly so
+     * broad regex searches do not re-scan the tree under CP932.
+     */
+    private static List<Path> listNonUtf8Files(
+            Path root,
+            FilePathFilter filter,
+            WorkspaceSearch.Handle handle,
+            Set<Path> utf8Files,
+            Set<Path> notUtf8Files
+    ) throws IOException {
+        List<Path> found = new ArrayList<>();
+        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                if (handle.isCancelled()) {
+                    return FileVisitResult.TERMINATE;
+                }
+                if (!dir.equals(root) && SearchService.skipDirNames().contains(dir.getFileName().toString())) {
+                    return FileVisitResult.SKIP_SUBTREE;
+                }
+                if (filter.skipDirectory(root, dir)) {
+                    return FileVisitResult.SKIP_SUBTREE;
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                if (handle.isCancelled()) {
+                    return FileVisitResult.TERMINATE;
+                }
+                if (!attrs.isRegularFile() || attrs.size() > SearchService.MAX_FILE_BYTES) {
+                    return FileVisitResult.CONTINUE;
+                }
+                if (!acceptFile(root, file, filter)) {
+                    return FileVisitResult.CONTINUE;
+                }
+                if (utf8Files.contains(file)) {
+                    return FileVisitResult.CONTINUE;
+                }
+                if (notUtf8Files.contains(file) || !looksUtf8(file)) {
+                    notUtf8Files.add(file);
+                    found.add(file);
+                } else {
+                    utf8Files.add(file);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        return found;
+    }
+
+    private static List<List<Path>> batches(List<Path> files, int size) {
+        List<List<Path>> out = new ArrayList<>();
+        for (int i = 0; i < files.size(); i += size) {
+            out.add(files.subList(i, Math.min(i + size, files.size())));
+        }
+        return out;
+    }
+
     private static boolean looksUtf8(Path file) {
         try {
             long size = Files.size(file);
@@ -318,12 +407,7 @@ final class RipgrepSearch {
     }
 
     private static boolean isAscii(String query) {
-        for (int i = 0; i < query.length(); i++) {
-            if (query.charAt(i) > 0x7F) {
-                return false;
-            }
-        }
-        return true;
+        return SearchQuery.isAscii(query);
     }
 
     private static boolean isUnknownEncoding(String stderr) {

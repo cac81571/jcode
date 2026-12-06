@@ -24,6 +24,20 @@ final class RipgrepCommand {
             String encodingOrNull,
             Path patternFile
     ) {
+        return build(executable, request, encodingOrNull, patternFile, null);
+    }
+
+    /**
+     * @param onlyFiles when non-null, search these paths instead of the request root
+     *                  (used for the Shift_JIS pass over non-UTF-8 files only)
+     */
+    static List<String> build(
+            Path executable,
+            WorkspaceSearch.Request request,
+            String encodingOrNull,
+            Path patternFile,
+            List<Path> onlyFiles
+    ) {
         List<String> args = new ArrayList<>();
         args.add(executable.toString());
         args.add("--json");
@@ -33,6 +47,9 @@ final class RipgrepCommand {
         args.add("--hidden");
         args.add("--max-filesize");
         args.add(Long.toString(SearchService.MAX_FILE_BYTES));
+        // Skip pathological one-line minified files; greedy regexes like ".+dao." are O(n^2) there.
+        args.add("--max-columns");
+        args.add("10000");
         if (RipgrepLocator.isWindowsOs()) {
             args.add("--glob-case-insensitive");
         }
@@ -51,10 +68,18 @@ final class RipgrepCommand {
             args.add("--encoding");
             args.add(encodingOrNull);
         }
-        addGlobs(args, request);
+        if (onlyFiles == null) {
+            addGlobs(args, request);
+        }
         args.add("-f");
         args.add(patternFile.toAbsolutePath().normalize().toString());
-        args.add(request.root().toAbsolutePath().normalize().toString());
+        if (onlyFiles == null) {
+            args.add(request.root().toAbsolutePath().normalize().toString());
+        } else {
+            for (Path file : onlyFiles) {
+                args.add(file.toAbsolutePath().normalize().toString());
+            }
+        }
         return args;
     }
 

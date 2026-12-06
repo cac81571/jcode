@@ -99,6 +99,19 @@ public final class SearchTabs extends JPanel {
         }
     }
 
+    /**
+     * Fills empty search-tab projects with the current Explorer selection
+     * (e.g. after startup restore, before the first Search tab had a root).
+     */
+    public void seedProjectIfEmpty(Path folder) {
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            Component component = tabs.getComponentAt(i);
+            if (component instanceof SearchSidebar sidebar) {
+                sidebar.seedSearchRootIfEmpty(folder);
+            }
+        }
+    }
+
     public void addSearch() {
         addSearch(true);
     }

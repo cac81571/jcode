@@ -174,6 +174,7 @@ public final class MainFrame extends JFrame {
         this.workspaceRoot = root;
         RecentItems.rememberFolder(root);
         fileTree.setRoot(root);
+        searchTabs.seedProjectIfEmpty(root);
         setTitle("jcode — " + root.getFileName());
         statusBar.setLeft(root.toString());
         refreshRecentMenu();

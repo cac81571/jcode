@@ -360,6 +360,9 @@ public final class SearchSidebar extends JPanel {
             }
         });
         resultsTree.addTreeSelectionListener(e -> {
+            if (searching) {
+                return;
+            }
             Object last = resultsTree.getLastSelectedPathComponent();
             if (!(last instanceof DefaultMutableTreeNode node)) {
                 return;
@@ -391,7 +394,7 @@ public final class SearchSidebar extends JPanel {
         resultsTable.getColumnModel().getColumn(3).setPreferredWidth(140);
         resultsTable.setToolTipText("Click to open file. Ctrl+C copies selected rows as TSV");
         resultsTable.getSelectionModel().addListSelectionListener(e -> {
-            if (e.getValueIsAdjusting()) {
+            if (e.getValueIsAdjusting() || searching) {
                 return;
             }
             int row = resultsTable.getSelectedRow();
@@ -571,6 +574,18 @@ public final class SearchSidebar extends JPanel {
         searchRoot = folder == null ? null : folder.toAbsolutePath().normalize();
         projectChooser.reloadNames();
         projectChooser.syncTo(searchRoot);
+    }
+
+    /** Uses {@code folder} only when this tab has no project yet (startup / first open). */
+    public void seedSearchRootIfEmpty(Path folder) {
+        if (searchRoot != null || folder == null) {
+            return;
+        }
+        setSearchRoot(folder);
+    }
+
+    public Path searchRoot() {
+        return searchRoot;
     }
 
     /** Reloads project names after catalog changes; keeps this tab's selection. */
@@ -754,7 +769,7 @@ public final class SearchSidebar extends JPanel {
             @Override
             protected WorkspaceSearch.Outcome doInBackground() {
                 if (handle.isCancelled()) {
-                    return WorkspaceSearch.Outcome.cancelled(
+                    return WorkspaceSearch.Outcome.ofCancelled(
                             rg == null ? WorkspaceSearch.Engine.JAVA : WorkspaceSearch.Engine.RIPGREP);
                 }
                 if (onlyCurrent) {
@@ -772,7 +787,7 @@ public final class SearchSidebar extends JPanel {
                             handle,
                             this::publish);
                     if (handle.isCancelled()) {
-                        return WorkspaceSearch.Outcome.cancelled(WorkspaceSearch.Engine.JAVA);
+                        return WorkspaceSearch.Outcome.ofCancelled(WorkspaceSearch.Engine.JAVA);
                     }
                     return new WorkspaceSearch.Outcome(WorkspaceSearch.Engine.JAVA, false, null, null);
                 }
@@ -791,7 +806,7 @@ public final class SearchSidebar extends JPanel {
                             handle,
                             this::publish);
                     if (handle.isCancelled()) {
-                        return WorkspaceSearch.Outcome.cancelled(WorkspaceSearch.Engine.JAVA);
+                        return WorkspaceSearch.Outcome.ofCancelled(WorkspaceSearch.Engine.JAVA);
                     }
                     return new WorkspaceSearch.Outcome(WorkspaceSearch.Engine.JAVA, false, null, null);
                 }
@@ -818,12 +833,14 @@ public final class SearchSidebar extends JPanel {
                 try {
                     WorkspaceSearch.Outcome outcome = get();
                     finishSearch(query, outcome);
-                } catch (Exception ex) {
+                } catch (Throwable ex) {
                     if (generation != searchGeneration) {
                         return;
                     }
                     snapshotResults();
-                    summary.setText("Search failed: " + ex.getMessage());
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    String message = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+                    summary.setText("Search failed: " + message);
                     setResultActionsEnabled(!lastGroups.isEmpty());
                     replaceAllBtn.setEnabled(!lastGroups.isEmpty());
                 }
@@ -1391,18 +1408,23 @@ public final class SearchSidebar extends JPanel {
         final int max = 72;
         int windowStart = 0;
         int windowEnd = line.length();
-        if (line.length() > max) {
-            int pad = Math.max(8, (max - (end - start)) / 2);
+        if (line.length() > max || (end - start) > max) {
+            int pad = Math.max(8, (max - Math.min(max, end - start)) / 2);
             windowStart = Math.max(0, start - pad);
-            windowEnd = Math.min(line.length(), windowStart + max);
+            windowEnd = Math.min(line.length(), Math.max(end, windowStart + max));
+            if (windowEnd - windowStart > max) {
+                windowEnd = Math.min(line.length(), windowStart + max);
+            }
             if (windowEnd - windowStart < max) {
                 windowStart = Math.max(0, windowEnd - max);
             }
         }
 
-        String before = line.substring(windowStart, start);
-        String hit = line.substring(start, end);
-        String after = line.substring(end, windowEnd);
+        int hitStart = Math.max(start, windowStart);
+        int hitEnd = Math.min(end, windowEnd);
+        String before = line.substring(windowStart, hitStart);
+        String hit = line.substring(hitStart, hitEnd);
+        String after = line.substring(hitEnd, windowEnd);
         String prefix = windowStart > 0 ? "…" : "";
         String suffix = windowEnd < line.length() ? "…" : "";
 

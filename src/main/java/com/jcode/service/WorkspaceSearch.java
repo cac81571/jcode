@@ -40,7 +40,7 @@ public final class WorkspaceSearch {
             return new Outcome(Engine.RIPGREP, false, suffix, null);
         }
 
-        public static Outcome cancelled(Engine engine) {
+        public static Outcome ofCancelled(Engine engine) {
             return new Outcome(engine, true, null, null);
         }
 
@@ -98,14 +98,14 @@ public final class WorkspaceSearch {
         Consumer<List<SearchMatch>> batch = onBatch == null ? ignored -> {
         } : onBatch;
         if (token.isCancelled()) {
-            return Outcome.cancelled(ripgrep == null ? Engine.JAVA : Engine.RIPGREP);
+            return Outcome.ofCancelled(ripgrep == null ? Engine.JAVA : Engine.RIPGREP);
         }
         if (ripgrep != null) {
             try {
                 return RipgrepSearch.execute(ripgrep, request, token, batch);
             } catch (IOException ex) {
                 if (token.isCancelled()) {
-                    return Outcome.cancelled(Engine.RIPGREP);
+                    return Outcome.ofCancelled(Engine.RIPGREP);
                 }
                 Outcome fallback = runJava(request, token, batch, "Java · ripgrep failed to start");
                 return fallback;
@@ -134,7 +134,7 @@ public final class WorkspaceSearch {
                     handle::isCancelled
             );
             if (handle.isCancelled()) {
-                return Outcome.cancelled(Engine.JAVA);
+                return Outcome.ofCancelled(Engine.JAVA);
             }
             if (!matches.isEmpty()) {
                 onBatch.accept(matches);
@@ -142,7 +142,7 @@ public final class WorkspaceSearch {
             return Outcome.javaFallback(suffix);
         } catch (Exception ex) {
             if (handle.isCancelled()) {
-                return Outcome.cancelled(Engine.JAVA);
+                return Outcome.ofCancelled(Engine.JAVA);
             }
             String message = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
             return new Outcome(Engine.JAVA, false, null, message);

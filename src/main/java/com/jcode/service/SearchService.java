@@ -39,6 +39,13 @@ public final class SearchService {
     /** Files larger than this are skipped (also passed to ripgrep as --max-filesize). */
     static final long MAX_FILE_BYTES = 2_000_000L;
 
+    /**
+     * Lines longer than this are skipped for Java {@link Pattern} matching.
+     * CASE_INSENSITIVE + greedy {@code .+} on 100k+ char lines can take minutes.
+     * Aligned with ripgrep {@code --max-columns}.
+     */
+    public static final int MAX_LINE_CHARS = 10_000;
+
     /** Prefer UTF-8; fall back for Japanese Windows CSVs (Shift_JIS / MS932). */
     private static final List<Charset> READ_CHARSETS = buildReadCharsets();
 
@@ -393,6 +400,14 @@ public final class SearchService {
             if (contentEnd > lineStart && text.charAt(contentEnd - 1) == '\r') {
                 contentEnd--;
             }
+            if (contentEnd - lineStart > MAX_LINE_CHARS) {
+                if (nl < 0) {
+                    break;
+                }
+                lineStart = nl + 1;
+                lineNumber++;
+                continue;
+            }
             String searchLine = text.substring(lineStart, contentEnd);
             matcher.reset(searchLine);
             while (matcher.find()) {
@@ -456,7 +471,14 @@ public final class SearchService {
 
     private static Pattern compile(String query, boolean matchCase, boolean wholeWord, boolean regex) {
         String patternText = SearchQuery.toJavaPattern(query, wholeWord, regex);
-        int flags = matchCase ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+        int flags = 0;
+        if (!matchCase) {
+            flags |= Pattern.CASE_INSENSITIVE;
+            // UNICODE_CASE + greedy ".+" is extremely slow on long lines; ASCII queries don't need it.
+            if (!SearchQuery.isAscii(query)) {
+                flags |= Pattern.UNICODE_CASE;
+            }
+        }
         return Pattern.compile(patternText, flags);
     }
 

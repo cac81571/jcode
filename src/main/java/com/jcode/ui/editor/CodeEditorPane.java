@@ -1,5 +1,6 @@
 package com.jcode.ui.editor;
 
+import com.jcode.service.SearchQuery;
 import com.jcode.service.SearchService;
 import com.jcode.ui.EditorFonts;
 import com.jcode.ui.EditorSyntaxThemes;
@@ -182,6 +183,9 @@ public final class CodeEditorPane {
 
                 // Match only in the source text after "123:"
                 String line = lineMatcher.group();
+                if (line.length() > SearchService.MAX_LINE_CHARS) {
+                    continue;
+                }
                 int colon = line.indexOf(':');
                 int contentOffset = colon >= 0 ? colon + 1 : 0;
                 Matcher qm = queryPattern.matcher(line);
@@ -217,14 +221,29 @@ public final class CodeEditorPane {
         SmartHighlightPainter painter = new SmartHighlightPainter(matchHighlightColor(dark));
         painter.setPaintBorder(true);
         int count = 0;
-        Matcher matcher = pattern.matcher(text);
-        while (matcher.find()) {
-            try {
-                matchHighlights.add(highlighter.addHighlight(matcher.start(), matcher.end(), painter));
-                count++;
-            } catch (BadLocationException ignored) {
-                // skip
+        // Line-by-line + length cap: CASE_INSENSITIVE + ".+" on 100k+ lines can take minutes.
+        final int maxLine = SearchService.MAX_LINE_CHARS;
+        int lineStart = 0;
+        final int length = text.length();
+        while (lineStart <= length) {
+            int nl = text.indexOf('\n', lineStart);
+            int lineEnd = nl < 0 ? length : nl;
+            if (lineEnd - lineStart <= maxLine) {
+                Matcher matcher = pattern.matcher(text.substring(lineStart, lineEnd));
+                while (matcher.find()) {
+                    try {
+                        matchHighlights.add(highlighter.addHighlight(
+                                lineStart + matcher.start(), lineStart + matcher.end(), painter));
+                        count++;
+                    } catch (BadLocationException ignored) {
+                        // skip
+                    }
+                }
             }
+            if (nl < 0) {
+                break;
+            }
+            lineStart = nl + 1;
         }
         return count;
     }
@@ -246,7 +265,13 @@ public final class CodeEditorPane {
         if (wholeWord) {
             patternText = "\\b" + patternText + "\\b";
         }
-        int flags = matchCase ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+        int flags = 0;
+        if (!matchCase) {
+            flags |= Pattern.CASE_INSENSITIVE;
+            if (!SearchQuery.isAscii(query)) {
+                flags |= Pattern.UNICODE_CASE;
+            }
+        }
         return Pattern.compile(patternText, flags);
     }
 

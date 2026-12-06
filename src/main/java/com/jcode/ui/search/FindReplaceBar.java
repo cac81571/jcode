@@ -1,5 +1,6 @@
 package com.jcode.ui.search;
 
+import com.jcode.service.SearchQuery;
 import com.jcode.service.SearchService;
 import com.jcode.ui.editor.CodeEditorPane;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
@@ -311,7 +312,14 @@ public final class FindReplaceBar extends JPanel {
         if (wholeWord.isSelected()) {
             patternText = "\\b" + patternText + "\\b";
         }
-        int flags = matchCase.isSelected() ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+        int flags = 0;
+        if (!matchCase.isSelected()) {
+            flags |= Pattern.CASE_INSENSITIVE;
+            // UNICODE_CASE + greedy ".+" is extremely slow; ASCII queries don't need it.
+            if (!SearchQuery.isAscii(query)) {
+                flags |= Pattern.UNICODE_CASE;
+            }
+        }
         return Pattern.compile(patternText, flags);
     }
 

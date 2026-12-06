@@ -13,7 +13,11 @@ if errorlevel 1 (
 )
 
 if exist "%JAR%" (
-  del "%JAR%"
+  del "%JAR%" >nul 2>&1
+  if exist "%JAR%" (
+    echo Cannot remove "%JAR%" - close the running jcode window and try again.
+    exit /b 1
+  )
   echo Removed old JAR: "%JAR%"
 )
 
@@ -25,7 +29,7 @@ if errorlevel 1 (
 echo Building…
 call mvn -q -DskipTests clean package
 if errorlevel 1 (
-  echo Build failed.
+  echo Build failed. If clean could not delete target\, close jcode and retry.
   exit /b 1
 )
 
