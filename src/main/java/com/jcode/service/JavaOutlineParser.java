@@ -15,8 +15,10 @@ public final class JavaOutlineParser {
         TYPE, FIELD, METHOD, CONSTRUCTOR
     }
 
-    public record Symbol(Kind kind, String label, int line, List<Symbol> children) {
+    public record Symbol(Kind kind, String label, String annotations, int line, List<Symbol> children) {
         public Symbol {
+            label = label == null ? "" : label;
+            annotations = annotations == null ? "" : annotations;
             children = children == null ? List.of() : List.copyOf(children);
         }
     }
@@ -43,21 +45,23 @@ public final class JavaOutlineParser {
 
     private static final class TypeFrame {
         final String name;
+        final String annotations;
         final boolean isEnum;
         final int bodyDepth;
         final List<Symbol> children = new ArrayList<>();
         final int line;
         TypeFrame parent;
 
-        TypeFrame(String name, boolean isEnum, int bodyDepth, int line) {
+        TypeFrame(String name, String annotations, boolean isEnum, int bodyDepth, int line) {
             this.name = name;
+            this.annotations = annotations == null ? "" : annotations;
             this.isEnum = isEnum;
             this.bodyDepth = bodyDepth;
             this.line = line;
         }
 
         Symbol toSymbol() {
-            return new Symbol(Kind.TYPE, name, line, children);
+            return new Symbol(Kind.TYPE, name, annotations, line, children);
         }
     }
 
@@ -101,7 +105,11 @@ public final class JavaOutlineParser {
                     continue;
                 }
                 if (textBlock) {
+                    // Keep text-block content in the declaration buffer (annotation args).
+                    appendBuf(c);
                     if (c == '"' && n == '"' && i + 2 < src.length() && src.charAt(i + 2) == '"') {
+                        appendBuf('"');
+                        appendBuf('"');
                         textBlock = false;
                         i += 2;
                     }
@@ -109,9 +117,12 @@ public final class JavaOutlineParser {
                 }
                 if (string) {
                     if (c == '\\' && n != 0) {
+                        appendBuf(c);
+                        appendBuf(n);
                         i++;
                         continue;
                     }
+                    appendBuf(c);
                     if (c == '"') {
                         string = false;
                     }
@@ -119,9 +130,12 @@ public final class JavaOutlineParser {
                 }
                 if (chr) {
                     if (c == '\\' && n != 0) {
+                        appendBuf(c);
+                        appendBuf(n);
                         i++;
                         continue;
                     }
+                    appendBuf(c);
                     if (c == '\'') {
                         chr = false;
                     }
@@ -138,15 +152,20 @@ public final class JavaOutlineParser {
                     continue;
                 }
                 if (c == '"' && n == '"' && i + 2 < src.length() && src.charAt(i + 2) == '"') {
+                    appendBuf('"');
+                    appendBuf('"');
+                    appendBuf('"');
                     textBlock = true;
                     i += 2;
                     continue;
                 }
                 if (c == '"') {
+                    appendBuf('"');
                     string = true;
                     continue;
                 }
                 if (c == '\'') {
+                    appendBuf('\'');
                     chr = true;
                     continue;
                 }
@@ -176,12 +195,16 @@ public final class JavaOutlineParser {
                     clearBuf();
                     continue;
                 }
-                if (depth <= typeBodyDepth()) {
-                    buf.append(c);
-                    bufLines.add(line);
-                }
+                appendBuf(c);
             }
             popTypesDeeperThan(-1);
+        }
+
+        private void appendBuf(char c) {
+            if (depth <= typeBodyDepth()) {
+                buf.append(c);
+                bufLines.add(line);
+            }
         }
 
         private int typeBodyDepth() {
@@ -198,7 +221,9 @@ public final class JavaOutlineParser {
             if (type.find()) {
                 String name = type.group(1);
                 boolean isEnum = header.matches("(?s).*\\benum\\s+" + Pattern.quote(name) + "\\b.*");
-                TypeFrame frame = new TypeFrame(name, isEnum, depth + 1, lineAt(type.start(1)));
+                AnnotationParts parts = splitAnnotations(header);
+                TypeFrame frame = new TypeFrame(
+                        name, parts.display(), isEnum, depth + 1, lineAt(type.start(1)));
                 frame.parent = currentType();
                 stack.add(frame);
                 return;
@@ -297,7 +322,8 @@ public final class JavaOutlineParser {
         }
 
         private void addMethodLike(String header, int atLine, TypeFrame owner) {
-            String cleaned = stripAnnotations(header);
+            AnnotationParts ann = splitAnnotations(header);
+            String cleaned = ann.rest();
             if (cleaned.startsWith("static") && !cleaned.contains("(")) {
                 return;
             }
@@ -321,7 +347,8 @@ public final class JavaOutlineParser {
             if (!ctor && !parts[0].isBlank()) {
                 label = label + " : " + shortType(parts[0]);
             }
-            owner.children.add(new Symbol(ctor ? Kind.CONSTRUCTOR : Kind.METHOD, label, atLine, List.of()));
+            owner.children.add(new Symbol(
+                    ctor ? Kind.CONSTRUCTOR : Kind.METHOD, label, ann.display(), atLine, List.of()));
         }
 
         private void addFieldLike(boolean enumConst) {
@@ -329,12 +356,14 @@ public final class JavaOutlineParser {
             if (owner == null) {
                 return;
             }
-            String cleaned = stripAnnotations(normalize(buf.toString()));
+            AnnotationParts ann = splitAnnotations(normalize(buf.toString()));
+            String cleaned = ann.rest();
             if (cleaned.isEmpty() || cleaned.startsWith("import ") || cleaned.startsWith("package ")) {
                 return;
             }
             if (enumConst || (owner.isEnum && !cleaned.contains("(") && cleaned.matches("[A-Z_][A-Z0-9_]*"))) {
-                owner.children.add(new Symbol(Kind.FIELD, cleaned + " : enum", lineOfToken(cleaned), List.of()));
+                owner.children.add(new Symbol(
+                        Kind.FIELD, cleaned + " : enum", ann.display(), lineOfToken(cleaned), List.of()));
                 return;
             }
             String noInit = cleaned.split("=", 2)[0].trim();
@@ -350,7 +379,8 @@ public final class JavaOutlineParser {
                 }
                 int bracket = trimmed.indexOf('[');
                 String shown = bracket >= 0 ? trimmed.substring(0, bracket) : trimmed;
-                owner.children.add(new Symbol(Kind.FIELD, shown + " : " + type, lineOfToken(shown), List.of()));
+                owner.children.add(new Symbol(
+                        Kind.FIELD, shown + " : " + type, ann.display(), lineOfToken(shown), List.of()));
             }
         }
 
@@ -368,15 +398,103 @@ public final class JavaOutlineParser {
         return text.replace('\n', ' ').replace('\r', ' ').replaceAll("\\s+", " ").trim();
     }
 
-    private static String stripAnnotations(String text) {
-        String s = text;
-        String prev;
-        do {
-            prev = s;
-            s = s.replaceAll("@\\w+(?:\\s*\\([^)]*\\))?", "").trim();
-            s = s.replaceAll("\\s+", " ").trim();
-        } while (!s.equals(prev));
-        return s;
+    record AnnotationParts(String display, String rest) {
+    }
+
+    /**
+     * Pulls annotations out of a declaration header (before {@code (} / {@code =}).
+     * Display keeps short names ({@code @Named("x")}).
+     */
+    static AnnotationParts splitAnnotations(String text) {
+        if (text == null || text.isBlank()) {
+            return new AnnotationParts("", "");
+        }
+        List<String> anns = new ArrayList<>();
+        StringBuilder rest = new StringBuilder();
+        String s = text.trim();
+        int i = 0;
+        while (i < s.length()) {
+            char c = s.charAt(i);
+            if (c == '@') {
+                // `@interface` is a type keyword, not an annotation.
+                if (s.regionMatches(true, i, "@interface", 0, 10)
+                        && (i + 10 >= s.length() || !Character.isJavaIdentifierPart(s.charAt(i + 10)))) {
+                    rest.append(s.substring(i));
+                    break;
+                }
+                int start = i;
+                i = skipAnnotation(s, i);
+                anns.add(shortAnnotation(s.substring(start, i)));
+                continue;
+            }
+            // Method / ctor parameter list or field initializer — stop collecting member annotations.
+            if (c == '(' || c == '=') {
+                rest.append(s.substring(i));
+                break;
+            }
+            rest.append(c);
+            i++;
+        }
+        return new AnnotationParts(String.join(", ", anns), normalize(rest.toString()));
+    }
+
+    /** @return index just past the annotation that starts at {@code at} */
+    private static int skipAnnotation(String s, int at) {
+        int i = at + 1;
+        while (i < s.length() && (Character.isJavaIdentifierPart(s.charAt(i)) || s.charAt(i) == '.')) {
+            i++;
+        }
+        if (i >= s.length() || s.charAt(i) != '(') {
+            return i;
+        }
+        int depth = 0;
+        boolean inString = false;
+        boolean inChar = false;
+        for (; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inString) {
+                if (c == '\\' && i + 1 < s.length()) {
+                    i++;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (inChar) {
+                if (c == '\\' && i + 1 < s.length()) {
+                    i++;
+                } else if (c == '\'') {
+                    inChar = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+            } else if (c == '\'') {
+                inChar = true;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+                if (depth == 0) {
+                    return i + 1;
+                }
+            }
+        }
+        return i;
+    }
+
+    /** {@code @jakarta.inject.Named("x")} → {@code @Named("x")}. */
+    private static String shortAnnotation(String ann) {
+        String a = ann.trim();
+        if (!a.startsWith("@")) {
+            return a;
+        }
+        int paren = a.indexOf('(');
+        String namePart = paren < 0 ? a.substring(1) : a.substring(1, paren);
+        int dot = namePart.lastIndexOf('.');
+        String simple = dot < 0 ? namePart : namePart.substring(dot + 1);
+        return paren < 0 ? "@" + simple : "@" + simple + a.substring(paren);
     }
 
     /** @return [type, name] or null */

@@ -7,68 +7,42 @@ import com.jcode.ui.RowSelection;
 import com.jcode.ui.UiFonts;
 
 import javax.swing.BorderFactory;
-import javax.swing.ButtonGroup;
-import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.RowSorter;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Insets;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
 
 /**
  * Right-side Java outline: class table, then that class's fields and methods.
- * Selecting any row jumps to its source line.
+ * Selecting any row jumps to its source line. Click column headers to sort.
  */
 public final class JavaOutlinePanel extends JPanel {
-
-    private enum SortMode {
-        SOURCE("Source order"),
-        ALPHA("Alphabetical");
-
-        private final String label;
-
-        SortMode(String label) {
-            this.label = label;
-        }
-
-        @Override
-        public String toString() {
-            return label;
-        }
-    }
 
     private final JLabel title = new JLabel("Java");
     private final JLabel status = new JLabel(" ");
     private final JTextField filterField = new JTextField();
-    private final JRadioButton fieldSource = new JRadioButton("Source order", true);
-    private final JRadioButton fieldAlpha = new JRadioButton("Alphabetical");
-    private final JRadioButton methodSource = new JRadioButton("Source order", true);
-    private final JRadioButton methodAlpha = new JRadioButton("Alphabetical");
-    private final ButtonGroup fieldSortGroup = new ButtonGroup();
-    private final ButtonGroup methodSortGroup = new ButtonGroup();
-    private final SymbolTable classes = new SymbolTable("Line", "Class");
-    private final SymbolTable fields = new SymbolTable("Line", "Field");
-    private final SymbolTable methods = new SymbolTable("Line", "Method");
+    private final SymbolTable classes = new SymbolTable("Class");
+    private final SymbolTable fields = new SymbolTable("Field");
+    private final SymbolTable methods = new SymbolTable("Method");
     private List<Symbol> types = List.of();
     private boolean suppress;
     private IntConsumer onJump = line -> {
@@ -82,7 +56,7 @@ public final class JavaOutlinePanel extends JPanel {
         title.setFont(UiFonts.ui(13f));
 
         filterField.putClientProperty("JTextField.placeholderText", "Filter");
-        filterField.setToolTipText("Filter by class, field, or method name");
+        filterField.setToolTipText("Filter by class, field, method, or annotation");
         filterField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
@@ -117,18 +91,16 @@ public final class JavaOutlinePanel extends JPanel {
                 jumpLater(symbol.line());
             }
         });
-        wireSort(fieldSource, fieldAlpha, fieldSortGroup, "Field sort order");
-        wireSort(methodSource, methodAlpha, methodSortGroup, "Method sort order");
 
         JSplitPane members = new JSplitPane(
                 JSplitPane.VERTICAL_SPLIT,
-                section("Field", sortRadios(fieldSource, fieldAlpha), fields),
-                section("Method", sortRadios(methodSource, methodAlpha), methods));
+                section("Field", fields),
+                section("Method", methods));
         members.setResizeWeight(0.5);
         members.setContinuousLayout(true);
         JSplitPane body = new JSplitPane(
                 JSplitPane.VERTICAL_SPLIT,
-                section("Class", null, classes),
+                section("Class", classes),
                 members);
         body.setResizeWeight(0.34);
         body.setContinuousLayout(true);
@@ -175,7 +147,7 @@ public final class JavaOutlinePanel extends JPanel {
     private void applyView() {
         Symbol previous = classes.selected();
         String query = query();
-        List<Symbol> shown = sort(filterTypes(types, query), SortMode.SOURCE);
+        List<Symbol> shown = filterTypes(types, query);
         int index = indexOf(shown, previous);
         if (index < 0 && !shown.isEmpty()) {
             index = 0;
@@ -183,7 +155,7 @@ public final class JavaOutlinePanel extends JPanel {
         suppress = true;
         try {
             classes.setRows(shown);
-            classes.select(index);
+            classes.selectModelIndex(index);
             showMembers(classes.selected());
         } finally {
             suppress = false;
@@ -199,12 +171,16 @@ public final class JavaOutlinePanel extends JPanel {
 
     private void showMembers(Symbol type) {
         String query = query();
-        boolean classNameHit = type != null && (query.isEmpty() || contains(type.label(), query));
+        boolean classNameHit = type != null && (query.isEmpty()
+                || contains(type.label(), query)
+                || contains(type.annotations(), query));
         List<Symbol> fieldRows = new ArrayList<>();
         List<Symbol> methodRows = new ArrayList<>();
         if (type != null) {
             for (Symbol child : type.children()) {
-                boolean visible = query.isEmpty() || classNameHit || contains(child.label(), query);
+                boolean visible = query.isEmpty() || classNameHit
+                        || contains(child.label(), query)
+                        || contains(child.annotations(), query);
                 if (!visible) {
                     continue;
                 }
@@ -217,8 +193,8 @@ public final class JavaOutlinePanel extends JPanel {
         }
         suppress = true;
         try {
-            fields.setRows(sort(fieldRows, selected(fieldAlpha)));
-            methods.setRows(sort(methodRows, selected(methodAlpha)));
+            fields.setRows(fieldRows);
+            methods.setRows(methodRows);
         } finally {
             suppress = false;
         }
@@ -228,38 +204,15 @@ public final class JavaOutlinePanel extends JPanel {
         return filterField.getText() == null ? "" : filterField.getText().trim();
     }
 
-    private void wireSort(JRadioButton source, JRadioButton alpha, ButtonGroup group, String tip) {
-        group.add(source);
-        group.add(alpha);
-        source.setFont(UiFonts.ui(11f));
-        alpha.setFont(UiFonts.ui(11f));
-        source.setMargin(new Insets(0, 2, 0, 2));
-        alpha.setMargin(new Insets(0, 2, 0, 2));
-        source.setToolTipText(tip);
-        alpha.setToolTipText(tip);
-        source.addActionListener(e -> showMembers(classes.selected()));
-        alpha.addActionListener(e -> showMembers(classes.selected()));
-    }
-
-    private static JPanel sortRadios(JRadioButton source, JRadioButton alpha) {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-        panel.setOpaque(false);
-        panel.add(source);
-        panel.add(alpha);
-        return panel;
-    }
-
-    private static SortMode selected(JRadioButton alpha) {
-        return alpha.isSelected() ? SortMode.ALPHA : SortMode.SOURCE;
-    }
-
     private static List<Symbol> filterTypes(List<Symbol> types, String query) {
         if (query.isEmpty()) {
             return types;
         }
         List<Symbol> shown = new ArrayList<>();
         for (Symbol type : types) {
-            if (contains(type.label(), query) || hasMatchingMember(type, query)) {
+            if (contains(type.label(), query)
+                    || contains(type.annotations(), query)
+                    || hasMatchingMember(type, query)) {
                 shown.add(type);
             }
         }
@@ -268,7 +221,8 @@ public final class JavaOutlinePanel extends JPanel {
 
     private static boolean hasMatchingMember(Symbol type, String query) {
         for (Symbol child : type.children()) {
-            if (child.kind() != Kind.TYPE && contains(child.label(), query)) {
+            if (child.kind() != Kind.TYPE
+                    && (contains(child.label(), query) || contains(child.annotations(), query))) {
                 return true;
             }
         }
@@ -277,16 +231,6 @@ public final class JavaOutlinePanel extends JPanel {
 
     private static boolean contains(String label, String query) {
         return label != null && label.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT));
-    }
-
-    private static List<Symbol> sort(List<Symbol> rows, SortMode mode) {
-        List<Symbol> copy = new ArrayList<>(rows);
-        if (mode == SortMode.ALPHA) {
-            copy.sort(Comparator.comparing(Symbol::label, String.CASE_INSENSITIVE_ORDER));
-        } else {
-            copy.sort(Comparator.comparingInt(Symbol::line));
-        }
-        return copy;
     }
 
     private static List<Symbol> flattenTypes(List<Symbol> symbols) {
@@ -323,17 +267,12 @@ public final class JavaOutlinePanel extends JPanel {
         return -1;
     }
 
-    private static JPanel section(String title, JComponent sort, SymbolTable table) {
+    private static JPanel section(String title, SymbolTable table) {
         JPanel panel = new JPanel(new BorderLayout(0, 2));
         JLabel label = new JLabel(title);
         label.setFont(UiFonts.ui(12f));
-        JPanel header = new JPanel(new BorderLayout(8, 0));
-        header.setBorder(BorderFactory.createEmptyBorder(2, 2, 0, 2));
-        header.add(label, BorderLayout.WEST);
-        if (sort != null) {
-            header.add(sort, BorderLayout.EAST);
-        }
-        panel.add(header, BorderLayout.NORTH);
+        label.setBorder(BorderFactory.createEmptyBorder(2, 2, 0, 2));
+        panel.add(label, BorderLayout.NORTH);
         panel.add(new JScrollPane(table.table), BorderLayout.CENTER);
         return panel;
     }
@@ -341,11 +280,11 @@ public final class JavaOutlinePanel extends JPanel {
     private static final class SymbolTable {
         private final Model model = new Model();
         private final JTable table = new JTable(model);
+        private final TableRowSorter<Model> sorter = new TableRowSorter<>(model);
         private java.util.function.Consumer<Symbol> onSelect = s -> {
         };
 
-        SymbolTable(String lineHeader, String nameHeader) {
-            model.lineHeader = lineHeader;
+        SymbolTable(String nameHeader) {
             model.nameHeader = nameHeader;
             table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             RowSelection.install(table);
@@ -356,9 +295,15 @@ public final class JavaOutlinePanel extends JPanel {
             table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
             table.getColumnModel().getColumn(0).setPreferredWidth(48);
             table.getColumnModel().getColumn(0).setMaxWidth(64);
+            table.getColumnModel().getColumn(2).setPreferredWidth(100);
             DefaultTableCellRenderer center = new DefaultTableCellRenderer();
             center.setHorizontalAlignment(SwingConstants.RIGHT);
             table.getColumnModel().getColumn(0).setCellRenderer(center);
+            // Unsorted = source order. Header clicks cycle asc / desc / unsorted.
+            sorter.setSortsOnUpdates(true);
+            sorter.setSortKeys(List.of());
+            table.setRowSorter(sorter);
+            table.getTableHeader().setToolTipText("Click to sort");
             table.getSelectionModel().addListSelectionListener(e -> {
                 if (e.getValueIsAdjusting()) {
                     return;
@@ -397,18 +342,29 @@ public final class JavaOutlinePanel extends JPanel {
         }
 
         void setRows(List<Symbol> rows) {
+            List<? extends RowSorter.SortKey> keys = sorter.getSortKeys();
             model.rows = rows == null ? List.of() : List.copyOf(rows);
             model.fireTableDataChanged();
+            // Keep the user's column sort across data refreshes.
+            if (keys != null && !keys.isEmpty()) {
+                sorter.setSortKeys(keys);
+            }
             table.clearSelection();
         }
 
-        void select(int index) {
-            if (index < 0 || index >= model.rows.size()) {
+        /** Selects by model index (source-list order), mapping through the current view sort. */
+        void selectModelIndex(int modelIndex) {
+            if (modelIndex < 0 || modelIndex >= model.rows.size()) {
                 table.clearSelection();
                 return;
             }
-            table.setRowSelectionInterval(index, index);
-            table.scrollRectToVisible(table.getCellRect(index, 0, true));
+            int viewIndex = table.convertRowIndexToView(modelIndex);
+            if (viewIndex < 0) {
+                table.clearSelection();
+                return;
+            }
+            table.setRowSelectionInterval(viewIndex, viewIndex);
+            table.scrollRectToVisible(table.getCellRect(viewIndex, 0, true));
         }
 
         Symbol selected() {
@@ -425,7 +381,6 @@ public final class JavaOutlinePanel extends JPanel {
     }
 
     private static final class Model extends AbstractTableModel {
-        private String lineHeader = "Line";
         private String nameHeader = "Name";
         private List<Symbol> rows = List.of();
 
@@ -436,12 +391,16 @@ public final class JavaOutlinePanel extends JPanel {
 
         @Override
         public int getColumnCount() {
-            return 2;
+            return 3;
         }
 
         @Override
         public String getColumnName(int column) {
-            return column == 0 ? lineHeader : nameHeader;
+            return switch (column) {
+                case 0 -> "Line";
+                case 1 -> nameHeader;
+                default -> "Annotation";
+            };
         }
 
         @Override
@@ -452,7 +411,11 @@ public final class JavaOutlinePanel extends JPanel {
         @Override
         public Object getValueAt(int rowIndex, int columnIndex) {
             Symbol symbol = rows.get(rowIndex);
-            return columnIndex == 0 ? symbol.line() : symbol.label();
+            return switch (columnIndex) {
+                case 0 -> symbol.line();
+                case 1 -> symbol.label();
+                default -> symbol.annotations();
+            };
         }
     }
 }

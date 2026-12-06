@@ -68,4 +68,48 @@ class JavaOutlineParserTest {
         assertTrue(methods.stream().anyMatch(m -> m.startsWith("run(")), methods.toString());
         assertTrue(methods.stream().anyMatch(m -> m.startsWith("ok(")), methods.toString());
     }
+
+    @Test
+    void annotationsAppearOnTypeFieldAndMethod() {
+        String source = """
+                package demo;
+                import jakarta.inject.Inject;
+                import jakarta.inject.Named;
+                @Named("orderBean")
+                public class OrderBean {
+                    @Inject
+                    private OrderService orderService;
+
+                    @Override
+                    public String search() {
+                        return null;
+                    }
+                }
+                """;
+        Symbol type = JavaOutlineParser.parse(source).getFirst();
+        assertEquals("OrderBean", type.label());
+        assertEquals("@Named(\"orderBean\")", type.annotations());
+
+        Symbol field = type.children().stream()
+                .filter(s -> s.kind() == Kind.FIELD)
+                .findFirst()
+                .orElseThrow();
+        assertTrue(field.label().startsWith("orderService"), field.label());
+        assertEquals("@Inject", field.annotations());
+
+        Symbol method = type.children().stream()
+                .filter(s -> s.kind() == Kind.METHOD)
+                .findFirst()
+                .orElseThrow();
+        assertEquals("search() : String", method.label());
+        assertEquals("@Override", method.annotations());
+    }
+
+    @Test
+    void annotationWithArgumentsAndFqcnIsShortened() {
+        var parts = JavaOutlineParser.splitAnnotations(
+                "@jakarta.inject.Named(\"orderBean\") public class OrderBean");
+        assertEquals("@Named(\"orderBean\")", parts.display());
+        assertTrue(parts.rest().contains("class OrderBean"), parts.rest());
+    }
 }
