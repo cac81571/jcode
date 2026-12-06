@@ -61,19 +61,35 @@ final class RipgrepCommand {
     private static void addGlobs(List<String> args, WorkspaceSearch.Request request) {
         List<String> fileIncludes = split(request.includeFiles());
         List<String> dirIncludes = split(request.includeDirs());
+        List<String> extIncludes = new ArrayList<>(FilePathFilter.parseExtensions(request.includeExts()));
         List<String> positive = new ArrayList<>();
         if (fileIncludes.isEmpty() && dirIncludes.isEmpty()) {
-            for (String ext : SearchService.textExtensions()) {
-                positive.add("*." + ext);
+            if (!extIncludes.isEmpty()) {
+                for (String ext : extIncludes) {
+                    positive.add("*." + ext);
+                }
+            } else {
+                for (String ext : SearchService.textExtensions()) {
+                    positive.add("*." + ext);
+                }
+                positive.addAll(SearchService.specialTextFiles());
             }
-            positive.addAll(SearchService.specialTextFiles());
         } else if (dirIncludes.isEmpty()) {
             for (String pattern : fileIncludes) {
                 positive.add(toRgGlob(pattern));
             }
         } else if (fileIncludes.isEmpty()) {
-            for (String dir : dirIncludes) {
-                positive.add(dirGlob(dir));
+            if (extIncludes.isEmpty()) {
+                for (String dir : dirIncludes) {
+                    positive.add(dirGlob(dir));
+                }
+            } else {
+                for (String dir : dirIncludes) {
+                    String dirPattern = dirGlob(dir);
+                    for (String ext : extIncludes) {
+                        positive.add(combine(dirPattern, "*." + ext));
+                    }
+                }
             }
         } else {
             for (String dir : dirIncludes) {

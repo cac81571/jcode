@@ -48,4 +48,39 @@ class FilePathFilterTest {
         assertFalse(filter.accept(root, rootJava));
         assertTrue(filter.accept(root, nested));
     }
+
+    @Test
+    void fileIncludeAndExtIncludeAreAnded() throws Exception {
+        Path bean = Files.writeString(root.resolve("LegacyReportBean.java"), "x");
+        Path dao = Files.writeString(root.resolve("CustomerDao.java"), "x");
+        Path other = Files.writeString(root.resolve("LegacyReportBean.txt"), "x");
+
+        FilePathFilter filter = FilePathFilter.parse("*Bean.java", null, null, null, "java", null);
+
+        assertTrue(filter.accept(root, bean));
+        assertFalse(filter.accept(root, dao));
+        assertFalse(filter.accept(root, other));
+    }
+
+    @Test
+    void fileIncludeAloneStillFilters() throws Exception {
+        Path bean = Files.writeString(root.resolve("LegacyReportBean.java"), "x");
+        Path dao = Files.writeString(root.resolve("CustomerDao.java"), "x");
+
+        FilePathFilter filter = FilePathFilter.parse("*Bean.java", null, null, null);
+
+        assertTrue(filter.accept(root, bean));
+        assertFalse(filter.accept(root, dao));
+    }
+
+    @Test
+    void extExcludeRejectsMatchingExtension() throws Exception {
+        Path java = Files.writeString(root.resolve("A.java"), "x");
+        Path txt = Files.writeString(root.resolve("A.txt"), "x");
+
+        FilePathFilter filter = FilePathFilter.parse(null, null, null, null, null, "txt");
+
+        assertTrue(filter.accept(root, java));
+        assertFalse(filter.accept(root, txt));
+    }
 }

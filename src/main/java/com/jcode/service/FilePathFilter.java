@@ -5,11 +5,14 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * Include / exclude globs split by files and directories.
+ * Include / exclude globs split by files, directories, and extensions.
+ * File and extension includes are ANDed; excludes of either kind reject a path.
  * Patterns are comma- or semicolon-separated. A bare {@code *.java} or {@code src}
  * matches in any directory, including the search root (Java's {@code **}/{@code x}
  * alone does not match a root-level {@code x}, so both forms are registered).
@@ -19,24 +22,30 @@ public final class FilePathFilter {
     private final List<PathMatcher> includeFiles;
     private final List<PathMatcher> includeDirs;
     private final List<String> includeDirNames;
+    private final Set<String> includeExts;
     private final List<PathMatcher> excludeFiles;
     private final List<PathMatcher> excludeDirs;
     private final List<String> excludeDirNames;
+    private final Set<String> excludeExts;
 
     private FilePathFilter(
             List<PathMatcher> includeFiles,
             List<PathMatcher> includeDirs,
             List<String> includeDirNames,
+            Set<String> includeExts,
             List<PathMatcher> excludeFiles,
             List<PathMatcher> excludeDirs,
-            List<String> excludeDirNames
+            List<String> excludeDirNames,
+            Set<String> excludeExts
     ) {
         this.includeFiles = includeFiles;
         this.includeDirs = includeDirs;
         this.includeDirNames = includeDirNames;
+        this.includeExts = includeExts;
         this.excludeFiles = excludeFiles;
         this.excludeDirs = excludeDirs;
         this.excludeDirNames = excludeDirNames;
+        this.excludeExts = excludeExts;
     }
 
     public static FilePathFilter parse(
@@ -45,28 +54,56 @@ public final class FilePathFilter {
             String excludeFiles,
             String excludeDirs
     ) {
+        return parse(includeFiles, includeDirs, excludeFiles, excludeDirs, null, null);
+    }
+
+    public static FilePathFilter parse(
+            String includeFiles,
+            String includeDirs,
+            String excludeFiles,
+            String excludeDirs,
+            String includeExts,
+            String excludeExts
+    ) {
         List<String> includeNames = new ArrayList<>();
         List<String> excludeNames = new ArrayList<>();
         return new FilePathFilter(
                 parseGlobs(includeFiles, null),
                 parseGlobs(includeDirs, includeNames),
                 includeNames,
+                parseExtensions(includeExts),
                 parseGlobs(excludeFiles, null),
                 parseGlobs(excludeDirs, excludeNames),
-                excludeNames
+                excludeNames,
+                parseExtensions(excludeExts)
         );
     }
 
     public boolean hasFileIncludes() {
-        return !includeFiles.isEmpty();
+        return !includeFiles.isEmpty() || !includeExts.isEmpty();
+    }
+
+    public boolean hasExtIncludes() {
+        return !includeExts.isEmpty();
+    }
+
+    public Set<String> includeExtensions() {
+        return includeExts;
     }
 
     public boolean accept(Path root, Path file) {
         String relative = relativize(root, file);
+        String ext = extensionOf(relative);
         if (matchesAny(excludeFiles, relative) || underMatchingDir(relative, excludeDirs, excludeDirNames)) {
             return false;
         }
+        if (!excludeExts.isEmpty() && excludeExts.contains(ext)) {
+            return false;
+        }
         if (!includeFiles.isEmpty() && !matchesAny(includeFiles, relative)) {
+            return false;
+        }
+        if (!includeExts.isEmpty() && !includeExts.contains(ext)) {
             return false;
         }
         return includeDirs.isEmpty() || underMatchingDir(relative, includeDirs, includeDirNames);
@@ -137,6 +174,45 @@ public final class FilePathFilter {
             }
         }
         return false;
+    }
+
+    static Set<String> parseExtensions(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        if (text == null || text.isBlank()) {
+            return out;
+        }
+        for (String part : text.split("[,;]")) {
+            String token = part.trim().toLowerCase(Locale.ROOT);
+            if (token.isEmpty()) {
+                continue;
+            }
+            if (token.startsWith("*.")) {
+                token = token.substring(2);
+            } else if (token.startsWith(".")) {
+                token = token.substring(1);
+            }
+            if (token.isEmpty() || token.contains("/") || token.contains("*") || token.contains("?")) {
+                continue;
+            }
+            out.add(token);
+        }
+        return out;
+    }
+
+    private static String extensionOf(String relative) {
+        if (relative == null || relative.isEmpty()) {
+            return "";
+        }
+        String name = relative;
+        int slash = relative.lastIndexOf('/');
+        if (slash >= 0) {
+            name = relative.substring(slash + 1);
+        }
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) {
+            return "";
+        }
+        return name.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 
     private static List<PathMatcher> parseGlobs(String text, List<String> dirNamesOut) {
