@@ -43,6 +43,82 @@ public final class JavaOutlineParser {
         return scanner.roots;
     }
 
+    /**
+     * Maps source lines to the enclosing method / constructor label (e.g. {@code search()}).
+     * Built from {@link #parse(String)}; approximate ranges end at the next member.
+     */
+    public static MethodIndex methodIndex(String source) {
+        if (source == null || source.isBlank()) {
+            return MethodIndex.EMPTY;
+        }
+        String normalized = source.replace("\r\n", "\n").replace('\r', '\n');
+        int lineCount = 1;
+        for (int i = 0; i < normalized.length(); i++) {
+            if (normalized.charAt(i) == '\n') {
+                lineCount++;
+            }
+        }
+        List<MethodRange> ranges = new ArrayList<>();
+        collectMethodRanges(parse(source), lineCount + 1, ranges);
+        return new MethodIndex(ranges);
+    }
+
+    public static final class MethodIndex {
+        static final MethodIndex EMPTY = new MethodIndex(List.of());
+        private final List<MethodRange> ranges;
+
+        MethodIndex(List<MethodRange> ranges) {
+            this.ranges = ranges == null ? List.of() : List.copyOf(ranges);
+        }
+
+        /** @return method label for {@code line} (1-based), or {@code ""} */
+        public String at(int line) {
+            if (line < 1 || ranges.isEmpty()) {
+                return "";
+            }
+            String best = "";
+            int bestStart = -1;
+            for (MethodRange range : ranges) {
+                if (range.start <= line && line <= range.end && range.start >= bestStart) {
+                    best = range.label;
+                    bestStart = range.start;
+                }
+            }
+            return best;
+        }
+    }
+
+    private record MethodRange(int start, int end, String label) {
+    }
+
+    private static void collectMethodRanges(List<Symbol> symbols, int endExclusive, List<MethodRange> out) {
+        if (symbols == null || symbols.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < symbols.size(); i++) {
+            Symbol symbol = symbols.get(i);
+            int nextStart = i + 1 < symbols.size() ? symbols.get(i + 1).line() : endExclusive;
+            if (symbol.kind() == Kind.METHOD || symbol.kind() == Kind.CONSTRUCTOR) {
+                int end = Math.max(symbol.line(), nextStart - 1);
+                out.add(new MethodRange(symbol.line(), end, methodDisplayName(symbol.label())));
+            } else if (symbol.kind() == Kind.TYPE) {
+                collectMethodRanges(symbol.children(), nextStart, out);
+            }
+        }
+    }
+
+    /** {@code search(String) : void} → {@code search()}. */
+    static String methodDisplayName(String label) {
+        if (label == null || label.isBlank()) {
+            return "";
+        }
+        int paren = label.indexOf('(');
+        if (paren < 0) {
+            return label.trim();
+        }
+        return label.substring(0, paren).trim() + "()";
+    }
+
     private static final class TypeFrame {
         final String name;
         final String annotations;

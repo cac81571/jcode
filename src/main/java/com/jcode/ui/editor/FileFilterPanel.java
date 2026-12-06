@@ -4,6 +4,7 @@ import com.jcode.service.LineFilters;
 import com.jcode.service.LineFilters.Row;
 import com.jcode.ui.RowSelection;
 import com.jcode.ui.TableColumns;
+import com.jcode.ui.ThemeManager;
 import com.jcode.ui.UiFonts;
 
 import javax.swing.BorderFactory;
@@ -22,8 +23,16 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Insets;
+import java.awt.RenderingHints;
+import java.awt.Toolkit;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.List;
@@ -92,6 +101,7 @@ public final class FileFilterPanel extends JPanel {
         header.add(filterRow, BorderLayout.SOUTH);
 
         configureTable();
+        ThemeManager.addListener(table::repaint);
 
         add(header, BorderLayout.NORTH);
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -135,12 +145,14 @@ public final class FileFilterPanel extends JPanel {
         table.getColumnModel().getColumn(0).setMaxWidth(64);
         table.getColumnModel().getColumn(1).setPreferredWidth(24);
         table.getColumnModel().getColumn(1).setMaxWidth(28);
+        table.getColumnModel().getColumn(2).setPreferredWidth(100);
         DefaultTableCellRenderer right = new DefaultTableCellRenderer();
         right.setHorizontalAlignment(SwingConstants.RIGHT);
         table.getColumnModel().getColumn(0).setCellRenderer(right);
         DefaultTableCellRenderer center = new DefaultTableCellRenderer();
         center.setHorizontalAlignment(SwingConstants.CENTER);
         table.getColumnModel().getColumn(1).setCellRenderer(center);
+        table.getColumnModel().getColumn(3).setCellRenderer(new TextHitRenderer(model));
         table.getSelectionModel().addListSelectionListener(e -> {
             if (e.getValueIsAdjusting() || suppress) {
                 return;
@@ -210,8 +222,104 @@ public final class FileFilterPanel extends JPanel {
         status.setText(message == null ? " " : message);
     }
 
+    private static Color markBackground() {
+        return ThemeManager.isDark() ? new Color(120, 78, 24) : new Color(255, 210, 120);
+    }
+
+    private static Color markForeground() {
+        return ThemeManager.isDark() ? new Color(255, 245, 220) : new Color(40, 28, 8);
+    }
+
+    /** Paints matched substrings in the Text column (same look as Search Results). */
+    private static final class TextHitRenderer extends DefaultTableCellRenderer {
+        private final Model model;
+        private String plain = "";
+        private int[][] spans = new int[0][];
+
+        TextHitRenderer(Model model) {
+            this.model = model;
+        }
+
+        @Override
+        public Component getTableCellRendererComponent(
+                JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column
+        ) {
+            super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            Row line = model.rowAt(table.convertRowIndexToModel(row));
+            plain = line == null ? "" : line.text();
+            spans = line == null ? new int[0][] : line.spans();
+            setText(spans.length > 0 ? null : plain);
+            setHorizontalAlignment(SwingConstants.LEFT);
+            return this;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            if (spans.length == 0 || plain.isEmpty()) {
+                super.paintComponent(g);
+                return;
+            }
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                applyTextHints(g2);
+                g2.setColor(getBackground());
+                g2.fillRect(0, 0, getWidth(), getHeight());
+                g2.setFont(getFont());
+                FontMetrics metrics = g2.getFontMetrics();
+                Insets insets = getInsets();
+                int y = insets.top + ((getHeight() - insets.top - insets.bottom) - metrics.getHeight()) / 2
+                        + metrics.getAscent();
+                int x = insets.left;
+                int cursor = 0;
+                Color textColor = getForeground();
+                for (int[] span : spans) {
+                    int start = Math.max(cursor, Math.min(span[0], plain.length()));
+                    int end = Math.max(start, Math.min(span[1], plain.length()));
+                    x = drawSegment(g2, metrics, plain.substring(cursor, start), x, y, textColor, false);
+                    x = drawSegment(g2, metrics, plain.substring(start, end), x, y, markForeground(), true);
+                    cursor = end;
+                }
+                drawSegment(g2, metrics, plain.substring(cursor), x, y, textColor, false);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        private static void applyTextHints(Graphics2D g2) {
+            Object hints = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+            if (hints instanceof java.util.Map<?, ?> map) {
+                g2.addRenderingHints(map);
+            } else {
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            }
+        }
+
+        private static int drawSegment(
+                Graphics g, FontMetrics metrics, String text, int x, int y, Color color, boolean mark
+        ) {
+            if (text.isEmpty()) {
+                return x;
+            }
+            int width = metrics.stringWidth(text);
+            if (mark) {
+                g.setColor(markBackground());
+                g.fillRect(x, y - metrics.getAscent(), width, metrics.getHeight());
+            }
+            g.setColor(color);
+            g.drawString(text, x, y);
+            return x + width;
+        }
+    }
+
     private static final class Model extends AbstractTableModel {
         private List<Row> rows = List.of();
+
+        Row rowAt(int row) {
+            if (row < 0 || row >= rows.size()) {
+                return null;
+            }
+            return rows.get(row);
+        }
 
         @Override
         public int getRowCount() {
@@ -220,7 +328,7 @@ public final class FileFilterPanel extends JPanel {
 
         @Override
         public int getColumnCount() {
-            return 3;
+            return 4;
         }
 
         @Override
@@ -228,6 +336,7 @@ public final class FileFilterPanel extends JPanel {
             return switch (column) {
                 case 0 -> "Line";
                 case 1 -> "";
+                case 2 -> "Method";
                 default -> "Text";
             };
         }
@@ -243,6 +352,7 @@ public final class FileFilterPanel extends JPanel {
             return switch (columnIndex) {
                 case 0 -> row.line();
                 case 1 -> row.hit() ? "●" : "";
+                case 2 -> row.method();
                 default -> row.text();
             };
         }

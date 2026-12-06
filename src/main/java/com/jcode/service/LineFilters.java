@@ -12,7 +12,16 @@ public final class LineFilters {
     private LineFilters() {
     }
 
-    public record Row(int line, String text, boolean hit) {
+    /**
+     * @param spans matched ranges in {@code text}, each {@code [start, end)} exclusive end;
+     *              empty for context-only rows
+     */
+    public record Row(int line, String text, boolean hit, String method, int[][] spans) {
+        public Row {
+            text = text == null ? "" : text;
+            method = method == null ? "" : method;
+            spans = spans == null ? new int[0][] : spans;
+        }
     }
 
     public static List<String> parseTerms(String query) {
@@ -63,6 +72,7 @@ public final class LineFilters {
         if (hits.isEmpty()) {
             return List.of();
         }
+        JavaOutlineParser.MethodIndex methods = JavaOutlineParser.methodIndex(source);
         int ctx = Math.max(0, context);
         List<Row> rows = new ArrayList<>();
         for (int[] range : mergeRanges(hits, ctx, lines.length)) {
@@ -72,10 +82,53 @@ public final class LineFilters {
                     text = text.substring(0, text.length() - 1);
                 }
                 text = text.replace('\t', ' ');
-                rows.add(new Row(lineNo, text, hits.contains(lineNo)));
+                boolean hit = hits.contains(lineNo);
+                int[][] spans = hit ? spansFor(text, terms) : new int[0][];
+                rows.add(new Row(lineNo, text, hit, methods.at(lineNo), spans));
             }
         }
         return List.copyOf(rows);
+    }
+
+    /** Case-insensitive substring spans for every term occurrence; overlapping ranges merged. */
+    static int[][] spansFor(String text, List<String> terms) {
+        if (text == null || text.isEmpty() || terms == null || terms.isEmpty()) {
+            return new int[0][];
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        List<int[]> spans = new ArrayList<>();
+        for (String term : terms) {
+            if (term == null || term.isEmpty()) {
+                continue;
+            }
+            String needle = term.toLowerCase(Locale.ROOT);
+            int from = 0;
+            while (from <= lower.length() - needle.length()) {
+                int idx = lower.indexOf(needle, from);
+                if (idx < 0) {
+                    break;
+                }
+                spans.add(new int[]{idx, idx + needle.length()});
+                from = idx + 1;
+            }
+        }
+        if (spans.isEmpty()) {
+            return new int[0][];
+        }
+        spans.sort((a, b) -> Integer.compare(a[0], b[0]));
+        List<int[]> merged = new ArrayList<>();
+        int[] current = spans.getFirst();
+        for (int i = 1; i < spans.size(); i++) {
+            int[] next = spans.get(i);
+            if (next[0] <= current[1]) {
+                current[1] = Math.max(current[1], next[1]);
+            } else {
+                merged.add(current);
+                current = next;
+            }
+        }
+        merged.add(current);
+        return merged.toArray(int[][]::new);
     }
 
     /** Inclusive 1-based ranges covering each hit ± context. */
