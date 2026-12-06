@@ -38,11 +38,23 @@ final class RipgrepSearch {
             WorkspaceSearch.Handle handle,
             Consumer<List<SearchMatch>> onBatch
     ) throws IOException {
-        if (request.root() == null || !Files.isDirectory(request.root())
-                || request.query() == null || request.query().isEmpty()) {
+        if (request.query() == null || request.query().isEmpty()) {
             return WorkspaceSearch.Outcome.ripgrep("ripgrep");
         }
-        Path root = request.root().toAbsolutePath().normalize();
+        List<Path> scoped = normalizeOnlyFiles(request.onlyFiles());
+        if (request.onlyFiles() != null && scoped.isEmpty()) {
+            return WorkspaceSearch.Outcome.ripgrep("ripgrep");
+        }
+        Path root = request.root() != null && Files.isDirectory(request.root())
+                ? request.root().toAbsolutePath().normalize()
+                : null;
+        if (root == null) {
+            if (scoped == null || scoped.isEmpty()) {
+                return WorkspaceSearch.Outcome.ripgrep("ripgrep");
+            }
+            Path parent = scoped.getFirst().getParent();
+            root = parent != null ? parent : scoped.getFirst();
+        }
         FilePathFilter filter = FilePathFilter.parse(
                 request.includeFiles(), request.includeDirs(), request.excludeFiles(), request.excludeDirs());
         // ASCII queries skip the Shift_JIS pass: literals already match via raw bytes, and ASCII
@@ -60,7 +72,7 @@ final class RipgrepSearch {
 
         Pass first = runPass(
                 executable, request, null, handle, root, filter, emitter, seen, utf8Files, notUtf8Files,
-                acceptRawLines, null);
+                acceptRawLines, scoped);
         if (first.cancelled()) {
             emitter.flush();
             return WorkspaceSearch.Outcome.ofCancelled(WorkspaceSearch.Engine.RIPGREP);
@@ -72,7 +84,9 @@ final class RipgrepSearch {
 
         String suffix = "ripgrep";
         if (!asciiQuery) {
-            List<Path> sjisFiles = listNonUtf8Files(root, filter, handle, utf8Files, notUtf8Files);
+            List<Path> sjisFiles = scoped != null
+                    ? nonUtf8Among(scoped, utf8Files, notUtf8Files)
+                    : listNonUtf8Files(root, filter, handle, utf8Files, notUtf8Files);
             if (handle.isCancelled()) {
                 emitter.flush();
                 return WorkspaceSearch.Outcome.ofCancelled(WorkspaceSearch.Engine.RIPGREP);
@@ -95,6 +109,43 @@ final class RipgrepSearch {
         }
         emitter.flush();
         return WorkspaceSearch.Outcome.ripgrep(suffix);
+    }
+
+    private static List<Path> normalizeOnlyFiles(List<Path> onlyFiles) {
+        if (onlyFiles == null) {
+            return null;
+        }
+        List<Path> files = new ArrayList<>();
+        for (Path file : onlyFiles) {
+            if (file == null) {
+                continue;
+            }
+            Path abs = file.toAbsolutePath().normalize();
+            if (Files.isRegularFile(abs) && !files.contains(abs)) {
+                files.add(abs);
+            }
+        }
+        return files;
+    }
+
+    private static List<Path> nonUtf8Among(
+            List<Path> files,
+            Set<Path> utf8Files,
+            Set<Path> notUtf8Files
+    ) {
+        List<Path> found = new ArrayList<>();
+        for (Path file : files) {
+            if (utf8Files.contains(file)) {
+                continue;
+            }
+            if (notUtf8Files.contains(file) || !looksUtf8(file)) {
+                notUtf8Files.add(file);
+                found.add(file);
+            } else {
+                utf8Files.add(file);
+            }
+        }
+        return found;
     }
 
     private static Pass runSjisPass(

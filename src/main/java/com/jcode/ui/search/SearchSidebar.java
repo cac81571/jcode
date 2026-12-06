@@ -5,6 +5,7 @@ import com.jcode.model.ReplaceResult;
 import com.jcode.model.SearchFileGroup;
 import com.jcode.model.SearchMatch;
 import com.jcode.service.FilePathFilter;
+import com.jcode.service.FileSetStore;
 import com.jcode.service.RipgrepLocator;
 import com.jcode.service.SearchHistory;
 import com.jcode.service.SearchReportBuilder;
@@ -56,10 +57,12 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
+import java.awt.Insets;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
+import java.awt.event.ItemEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.nio.file.Files;
@@ -79,12 +82,14 @@ import java.util.function.Supplier;
 public final class SearchSidebar extends JPanel {
 
     private static final int PATH_MAX = 36;
+    private static final String FILE_SET_NONE = "(All files)";
 
     private final DefaultComboBoxModel<String> historyModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> includeFileHistoryModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> includeDirHistoryModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> excludeFileHistoryModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> excludeDirHistoryModel = new DefaultComboBoxModel<>();
+    private final DefaultComboBoxModel<String> fileSetModel = new DefaultComboBoxModel<>();
     private final JComboBox<String> queryField = new JComboBox<>(historyModel);
     private final ProjectChooserCombo projectChooser =
             new ProjectChooserCombo(SearchHistory.Kind.SEARCH_PROJECT);
@@ -93,6 +98,7 @@ public final class SearchSidebar extends JPanel {
     private final JComboBox<String> includeDirField = new JComboBox<>(includeDirHistoryModel);
     private final JComboBox<String> excludeFileField = new JComboBox<>(excludeFileHistoryModel);
     private final JComboBox<String> excludeDirField = new JComboBox<>(excludeDirHistoryModel);
+    private final JComboBox<String> fileSetField = new JComboBox<>(fileSetModel);
     private final JCheckBox matchCase = new JCheckBox("Match Case");
     private final JCheckBox wholeWord = new JCheckBox("Whole Word");
     private final JCheckBox regex = new JCheckBox("Regex");
@@ -118,6 +124,7 @@ public final class SearchSidebar extends JPanel {
     private final JButton tableViewBtn = new JButton("Table");
     private final JButton editorViewBtn = new JButton("Editor");
     private final JButton replaceAllBtn = new JButton("Replace All");
+    private final JButton saveFileSetBtn = new JButton("Save File Set");
     private Supplier<ActiveFile> activeFile = () -> null;
     private Supplier<List<ActiveFile>> openFiles = List::of;
     private BiConsumer<Path, SearchMatch> onOpenMatch = (p, m) -> {
@@ -128,6 +135,9 @@ public final class SearchSidebar extends JPanel {
     };
     private Consumer<ReplaceResult> onReplaced = r -> {
     };
+    private Runnable onFileSetsChanged = () -> {
+    };
+    private boolean syncingFileScope;
     /** Project used by this search tab only (not tied to Files / Quick Open). */
     private Path searchRoot;
 
@@ -161,7 +171,6 @@ public final class SearchSidebar extends JPanel {
         regex.setToolTipText("Use Regular Expression");
         currentFileOnly.setToolTipText("Search only the selected editor tab (includes unsaved changes). Include / Exclude still apply");
         openFilesOnly.setToolTipText("Search all open editor tabs (includes unsaved changes). Include / Exclude still apply");
-        wireExclusiveFileScope();
         contextSpinner.setToolTipText("Context lines (±N) when opening results on the right. Applies to text and table views");
         ((JSpinner.DefaultEditor) contextSpinner.getEditor()).getTextField().setColumns(2);
 
@@ -286,25 +295,46 @@ public final class SearchSidebar extends JPanel {
         copyTsvBtn.setVisible(false);
         copyTsvBtn.addActionListener(e -> copyResultsTsv(null));
 
-        JButton useHitFiles = new JButton("Search in hit files");
-        useHitFiles.setToolTipText("Set File Include to the paths of files with hits");
-        useHitFiles.addActionListener(e -> applyHitFilesAsInclude());
-        JPanel hitFileRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        hitFileRow.add(useHitFiles);
-        hitFileRow.add(currentFileOnly);
-        hitFileRow.add(openFilesOnly);
+        fileSetField.setEditable(false);
+        fileSetField.setToolTipText("Limit search to a saved File Set");
+        fileSetField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "File Set");
+        reloadFileSets();
+        wireExclusiveFileScope();
+
+        JLabel fileSetLabel = new JLabel("File Set");
+        JPanel fileSetChooser = new JPanel(new BorderLayout(6, 0));
+        fileSetChooser.add(fileSetLabel, BorderLayout.WEST);
+        fileSetChooser.add(fileSetField, BorderLayout.CENTER);
+
+        JPanel scopeChecks = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        scopeChecks.setOpaque(false);
+        scopeChecks.add(currentFileOnly);
+        scopeChecks.add(openFilesOnly);
+
+        JPanel scopeBlock = new JPanel(new BorderLayout(4, 0));
+        scopeBlock.add(fileSetChooser, BorderLayout.CENTER);
+        scopeBlock.add(scopeChecks, BorderLayout.EAST);
+
+        saveFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
+        saveFileSetBtn.setFocusable(false);
+        saveFileSetBtn.setEnabled(false);
+        saveFileSetBtn.setToolTipText("Save search hit files as a named File Set");
+        saveFileSetBtn.addActionListener(e -> saveHitFilesAsFileSet());
+        JPanel saveFileSetRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        saveFileSetRow.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
+        saveFileSetRow.add(saveFileSetBtn);
 
         JPanel filterBlock = new JPanel();
         filterBlock.setLayout(new BoxLayout(filterBlock, BoxLayout.Y_AXIS));
         fileFilterRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         dirFilterRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        hitFileRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        scopeBlock.setAlignmentX(Component.LEFT_ALIGNMENT);
         editorActions.setAlignmentX(Component.LEFT_ALIGNMENT);
         filterBlock.add(fileFilterRow);
         filterBlock.add(Box.createVerticalStrut(4));
         filterBlock.add(dirFilterRow);
         filterBlock.add(Box.createVerticalStrut(4));
-        filterBlock.add(hitFileRow);
+        filterBlock.add(scopeBlock);
         filterBlock.add(Box.createVerticalStrut(4));
         filterBlock.add(editorActions);
 
@@ -343,6 +373,7 @@ public final class SearchSidebar extends JPanel {
         JPanel resultsArea = new JPanel(new BorderLayout(0, 4));
         resultsArea.add(summaryRow, BorderLayout.NORTH);
         resultsArea.add(resultBody, BorderLayout.CENTER);
+        resultsArea.add(saveFileSetRow, BorderLayout.SOUTH);
 
         add(north, BorderLayout.NORTH);
         add(resultsArea, BorderLayout.CENTER);
@@ -477,15 +508,100 @@ public final class SearchSidebar extends JPanel {
 
     private void wireExclusiveFileScope() {
         currentFileOnly.addItemListener(e -> {
-            if (currentFileOnly.isSelected()) {
+            if (syncingFileScope || e.getStateChange() != ItemEvent.SELECTED) {
+                return;
+            }
+            syncingFileScope = true;
+            try {
                 openFilesOnly.setSelected(false);
+                selectFileSetNone();
+            } finally {
+                syncingFileScope = false;
             }
         });
         openFilesOnly.addItemListener(e -> {
-            if (openFilesOnly.isSelected()) {
+            if (syncingFileScope || e.getStateChange() != ItemEvent.SELECTED) {
+                return;
+            }
+            syncingFileScope = true;
+            try {
                 currentFileOnly.setSelected(false);
+                selectFileSetNone();
+            } finally {
+                syncingFileScope = false;
             }
         });
+        fileSetField.addItemListener(e -> {
+            if (syncingFileScope || e.getStateChange() != ItemEvent.SELECTED) {
+                return;
+            }
+            if (FILE_SET_NONE.equals(selectedFileSetName())) {
+                return;
+            }
+            syncingFileScope = true;
+            try {
+                currentFileOnly.setSelected(false);
+                openFilesOnly.setSelected(false);
+            } finally {
+                syncingFileScope = false;
+            }
+        });
+    }
+
+    public void reloadFileSets() {
+        String previous = selectedFileSetName();
+        fileSetModel.removeAllElements();
+        fileSetModel.addElement(FILE_SET_NONE);
+        for (FileSetStore.FileSet set : FileSetStore.all()) {
+            fileSetModel.addElement(set.name());
+        }
+        if (previous != null && !FILE_SET_NONE.equals(previous)) {
+            for (int i = 0; i < fileSetModel.getSize(); i++) {
+                if (previous.equals(fileSetModel.getElementAt(i))) {
+                    fileSetField.setSelectedIndex(i);
+                    return;
+                }
+            }
+        }
+        fileSetField.setSelectedIndex(0);
+    }
+
+    public void setOnFileSetsChanged(Runnable onFileSetsChanged) {
+        this.onFileSetsChanged = onFileSetsChanged != null ? onFileSetsChanged : () -> {
+        };
+    }
+
+    private String selectedFileSetName() {
+        Object selected = fileSetField.getSelectedItem();
+        if (selected == null) {
+            return FILE_SET_NONE;
+        }
+        String name = selected.toString().trim();
+        return name.isEmpty() ? FILE_SET_NONE : name;
+    }
+
+    private void selectFileSetNone() {
+        if (fileSetModel.getSize() > 0) {
+            fileSetField.setSelectedIndex(0);
+        }
+    }
+
+    private List<Path> resolveSelectedFileSetFiles() {
+        String name = selectedFileSetName();
+        if (FILE_SET_NONE.equals(name)) {
+            return null;
+        }
+        FileSetStore.FileSet set = FileSetStore.get(name);
+        if (set == null) {
+            return List.of();
+        }
+        List<Path> existing = new ArrayList<>();
+        for (Path file : set.files()) {
+            if (file != null && Files.isRegularFile(file)) {
+                existing.add(file.toAbsolutePath().normalize());
+            }
+        }
+        return existing;
     }
 
     public String lastQuery() {
@@ -694,8 +810,10 @@ public final class SearchSidebar extends JPanel {
             return;
         }
 
+        reloadFileSets();
         boolean onlyCurrent = currentFileOnly.isSelected();
         boolean onlyOpen = openFilesOnly.isSelected();
+        List<Path> fileSetFiles = (!onlyCurrent && !onlyOpen) ? resolveSelectedFileSetFiles() : null;
         ActiveFile current = onlyCurrent ? activeFile.get() : null;
         List<ActiveFile> opened = onlyOpen ? List.copyOf(openFiles.get()) : List.of();
         Path root = resolveSearchRoot();
@@ -713,6 +831,15 @@ public final class SearchSidebar extends JPanel {
                 stopActiveSearch();
                 clearResults();
                 summary.setText("No open files");
+                setResultActionsEnabled(false);
+                replaceAllBtn.setEnabled(false);
+                return;
+            }
+        } else if (fileSetFiles != null) {
+            if (fileSetFiles.isEmpty()) {
+                stopActiveSearch();
+                clearResults();
+                summary.setText("No files in File Set");
                 setResultActionsEnabled(false);
                 replaceAllBtn.setEnabled(false);
                 return;
@@ -751,7 +878,10 @@ public final class SearchSidebar extends JPanel {
         setSearching(true);
         boolean bufferSearch = onlyCurrent || onlyOpen;
         final Path rg = bufferSearch ? null : RipgrepLocator.resolve();
-        runningNote = bufferSearch ? "" : (rg == null ? "Java · no ripgrep" : "ripgrep");
+        runningNote = bufferSearch
+                ? ""
+                : (fileSetFiles != null ? (rg == null ? "Java · File Set" : "ripgrep · File Set")
+                : (rg == null ? "Java · no ripgrep" : "ripgrep"));
         summary.setText(runningNote.isEmpty() ? "Searching…" : "Searching… (" + runningNote + ")");
         onSearched.accept(query);
         clearResultsKeepingHistory();
@@ -761,9 +891,10 @@ public final class SearchSidebar extends JPanel {
         boolean rx = regex.isSelected();
         final ActiveFile currentTarget = current;
         final List<ActiveFile> openTargets = opened;
+        final List<Path> scopedFiles = fileSetFiles;
         final Path searchRoot = root;
         final WorkspaceSearch.Request request = bufferSearch ? null : new WorkspaceSearch.Request(
-                searchRoot, query, mc, ww, rx, includeFiles, includeDirs, excludeFiles, excludeDirs);
+                searchRoot, query, mc, ww, rx, includeFiles, includeDirs, excludeFiles, excludeDirs, scopedFiles);
 
         new SwingWorker<WorkspaceSearch.Outcome, List<SearchMatch>>() {
             @Override
@@ -1069,40 +1200,83 @@ public final class SearchSidebar extends JPanel {
         }
     }
 
-    private void applyHitFilesAsInclude() {
+    private void saveHitFilesAsFileSet() {
         if (lastGroups.isEmpty()) {
-            summary.setText("No hit files");
+            JOptionPane.showMessageDialog(
+                    this,
+                    "No hit files to save.",
+                    "Save File Set",
+                    JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        Path root = resolveSearchRoot();
-        StringBuilder value = new StringBuilder();
-        int count = 0;
+        List<Path> files = new ArrayList<>();
         for (SearchFileGroup group : lastGroups) {
-            if (group.file() == null) {
-                continue;
+            if (group.file() != null) {
+                files.add(group.file());
             }
-            if (count > 0) {
-                value.append(", ");
-            }
-            value.append(includePattern(root, group.file()));
-            count++;
         }
-        includeFileField.getEditor().setItem(value.toString());
-        summary.setText("Set " + count + " files in File Include");
+        if (files.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "No hit files to save.",
+                    "Save File Set",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Object input = JOptionPane.showInputDialog(
+                this,
+                "File set name:",
+                "Save File Set",
+                JOptionPane.PLAIN_MESSAGE,
+                null,
+                null,
+                suggestedFileSetName());
+        if (input == null) {
+            return;
+        }
+        String name = input.toString().trim();
+        if (name.isEmpty()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Please enter a name.",
+                    "Save File Set",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (FileSetStore.exists(name)) {
+            int answer = JOptionPane.showConfirmDialog(
+                    this,
+                    "A file set with this name already exists. Overwrite?\n" + name,
+                    "Save File Set",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.QUESTION_MESSAGE);
+            if (answer != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+        if (!FileSetStore.save(name, files)) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Failed to save.",
+                    "Save File Set",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        reloadFileSets();
+        summary.setText("Saved File Set · " + name + " · " + Math.min(files.size(), 200) + " files");
+        onFileSetsChanged.run();
     }
 
-    private static String includePattern(Path root, Path file) {
-        try {
-            if (root != null) {
-                return root.toAbsolutePath().normalize()
-                        .relativize(file.toAbsolutePath().normalize())
-                        .toString()
-                        .replace('\\', '/');
-            }
-        } catch (IllegalArgumentException ignored) {
-            // file is outside the workspace
+    private String suggestedFileSetName() {
+        String query = lastQuery == null ? "" : lastQuery.replaceAll("\\s+", " ").trim();
+        if (query.isEmpty()) {
+            return "hits";
         }
-        return file.getFileName() == null ? file.toString() : file.getFileName().toString();
+        String cleaned = query.replaceAll("[\\\\/:*?\"<>|]", "_");
+        if (cleaned.length() > 40) {
+            cleaned = cleaned.substring(0, 40).trim();
+        }
+        return cleaned.isEmpty() ? "hits" : cleaned;
     }
 
     private void runReplaceAll() {
@@ -1177,6 +1351,7 @@ public final class SearchSidebar extends JPanel {
     private void setResultActionsEnabled(boolean enabled) {
         tableViewBtn.setEnabled(enabled);
         editorViewBtn.setEnabled(enabled);
+        saveFileSetBtn.setEnabled(enabled);
     }
 
     private void openResults(boolean table) {

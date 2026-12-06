@@ -19,12 +19,14 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -88,6 +90,13 @@ public final class FileTreePanel extends JPanel {
     private final JTable projectTable = new JTable(projectTableModel);
     private final FileSetTableModel fileSetTableModel = new FileSetTableModel();
     private final JTable fileSetTable = new JTable(fileSetTableModel);
+    private final JTree fileSetFilesTree = new JTree() {
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return getParent() != null;
+        }
+    };
+    private final JScrollPane fileSetFilesScroll = new JScrollPane(fileSetFilesTree);
     private final JButton browseProjectBtn = new JButton("Open Folder…");
     private final JButton removeProjectBtn = new JButton("Remove");
     private final JButton saveFileSetBtn = new JButton("Save File Set");
@@ -136,6 +145,8 @@ public final class FileTreePanel extends JPanel {
     };
     private Consumer<List<Path>> onOpenFileSet = files -> {
     };
+    private Runnable onFileSetsChanged = () -> {
+    };
 
     public FileTreePanel() {
         super(new BorderLayout());
@@ -143,6 +154,7 @@ public final class FileTreePanel extends JPanel {
         configureOpenEditorsTree();
         configureProjectTable();
         configureFileSetTable();
+        configureFileSetFilesTree();
         configureProjectChoosers();
         configureHistoryCombo(
                 projectFilterField,
@@ -253,9 +265,22 @@ public final class FileTreePanel extends JPanel {
         fileSetFilterRow.setBorder(BorderFactory.createEmptyBorder(6, 6, 4, 6));
         fileSetFilterRow.add(fileSetFilterField, BorderLayout.CENTER);
 
+        JPanel fileSetTop = new JPanel(new BorderLayout());
+        fileSetTop.add(fileSetFilterRow, BorderLayout.NORTH);
+        fileSetTop.add(new JScrollPane(fileSetTable), BorderLayout.CENTER);
+
+        fileSetFilesScroll.setBorder(BorderFactory.createEmptyBorder());
+        fileSetFilesScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        fileSetFilesScroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
+
+        JSplitPane fileSetSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, fileSetTop, fileSetFilesScroll);
+        fileSetSplit.setResizeWeight(0.45);
+        fileSetSplit.setContinuousLayout(true);
+        fileSetSplit.setBorder(BorderFactory.createEmptyBorder());
+        SwingUtilities.invokeLater(() -> fileSetSplit.setDividerLocation(0.45));
+
         JPanel fileSetTab = new JPanel(new BorderLayout());
-        fileSetTab.add(fileSetFilterRow, BorderLayout.NORTH);
-        fileSetTab.add(new JScrollPane(fileSetTable), BorderLayout.CENTER);
+        fileSetTab.add(fileSetSplit, BorderLayout.CENTER);
         fileSetTab.add(fileSetActions, BorderLayout.SOUTH);
 
         tabs.addTab("Projects", projectTab);
@@ -479,6 +504,7 @@ public final class FileTreePanel extends JPanel {
         fileSetTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 updateFileSetActionsEnabled();
+                refreshFileSetFiles();
             }
         });
         fileSetTable.addMouseListener(new MouseAdapter() {
@@ -518,6 +544,91 @@ public final class FileTreePanel extends JPanel {
                 }
             }
         });
+    }
+
+    private void configureFileSetFilesTree() {
+        fileSetFilesTree.setRootVisible(false);
+        fileSetFilesTree.setShowsRootHandles(true);
+        fileSetFilesTree.getSelectionModel().setSelectionMode(
+                TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
+        fileSetFilesTree.setToolTipText("Files in the selected File Set");
+        fileSetFilesTree.setCellRenderer(new DefaultTreeCellRenderer() {
+            {
+                setBackgroundSelectionColor(RowSelection.BACKGROUND);
+                setTextSelectionColor(RowSelection.FOREGROUND);
+                setBorderSelectionColor(RowSelection.BACKGROUND);
+            }
+
+            @Override
+            public Component getTreeCellRendererComponent(
+                    JTree tree, Object value, boolean sel, boolean expanded,
+                    boolean leaf, int row, boolean hasFocus
+            ) {
+                boolean rowHighlight = sel && isFileSetFilesSelectable(value);
+                super.getTreeCellRendererComponent(
+                        tree, value, rowHighlight, expanded, leaf, row, rowHighlight);
+                setBackgroundSelectionColor(RowSelection.BACKGROUND);
+                setTextSelectionColor(RowSelection.FOREGROUND);
+                setBorderSelectionColor(RowSelection.BACKGROUND);
+                if (value instanceof DefaultMutableTreeNode node) {
+                    Object user = node.getUserObject();
+                    if (user instanceof OpenProjectNode projectNode) {
+                        setText(projectNode.label());
+                        setToolTipText(projectNode.path() == null
+                                ? null
+                                : projectNode.path().toString());
+                    } else if (user instanceof OpenFileNode fileNode) {
+                        setText(fileNode.label());
+                        setToolTipText(fileNode.path().toString());
+                    }
+                }
+                return this;
+            }
+        });
+        RowSelection.install(fileSetFilesTree);
+        fileSetFilesTree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getButton() != MouseEvent.BUTTON1 || e.isPopupTrigger()) {
+                    return;
+                }
+                if (e.isControlDown() || e.isShiftDown() || e.isMetaDown()) {
+                    fileSetFilesTree.repaint();
+                    return;
+                }
+                TreePath path = fileSetFilesTree.getPathForLocation(e.getX(), e.getY());
+                if (path != null) {
+                    fileSetFilesTree.setSelectionPath(path);
+                }
+                Path file = selectedFileSetFile();
+                if (file == null || !Files.isRegularFile(file)) {
+                    return;
+                }
+                onPreviewFile.accept(file);
+                onOpenFile.accept(file);
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                maybeShowFileSetFilesPopup(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                maybeShowFileSetFilesPopup(e);
+            }
+        });
+        fileSetFilesTree.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                if (e.getKeyCode() == KeyEvent.VK_ENTER) {
+                    openSelectedFileSetFile();
+                    e.consume();
+                }
+            }
+        });
+        ClipboardPaths.install(fileSetFilesTree, this::selectedFileSetFile);
+        refreshFileSetFiles();
     }
 
     private void configureTree() {
@@ -718,6 +829,92 @@ public final class FileTreePanel extends JPanel {
             selectFileSetName(previous.name());
         }
         updateFileSetActionsEnabled();
+        refreshFileSetFiles();
+    }
+
+    private void refreshFileSetFiles() {
+        DefaultMutableTreeNode hiddenRoot = new DefaultMutableTreeNode("fileset-files");
+        FileSetEntry entry = selectedFileSetEntry();
+        if (entry == null) {
+            hiddenRoot.add(new DefaultMutableTreeNode("Select a File Set"));
+            fileSetFilesTree.setModel(new DefaultTreeModel(hiddenRoot));
+            return;
+        }
+        FileSetStore.FileSet set = FileSetStore.get(entry.name());
+        if (set == null || set.files().isEmpty()) {
+            hiddenRoot.add(new DefaultMutableTreeNode("No files"));
+            fileSetFilesTree.setModel(new DefaultTreeModel(hiddenRoot));
+            return;
+        }
+
+        List<Path> projectRoots = new ArrayList<>();
+        for (ProjectCatalog.Project project : ProjectCatalog.all()) {
+            projectRoots.add(project.path());
+        }
+        if (root != null && Files.isDirectory(root) && !projectRoots.contains(root)) {
+            projectRoots.add(root);
+        }
+
+        Map<Path, List<Path>> grouped = new LinkedHashMap<>();
+        List<Path> other = new ArrayList<>();
+        for (Path file : set.files()) {
+            if (file == null) {
+                continue;
+            }
+            Path abs = file.toAbsolutePath().normalize();
+            Path project = bestProjectRoot(abs, projectRoots);
+            if (project == null) {
+                other.add(abs);
+            } else {
+                grouped.computeIfAbsent(project, key -> new ArrayList<>()).add(abs);
+            }
+        }
+
+        for (Map.Entry<Path, List<Path>> group : grouped.entrySet()) {
+            Path project = group.getKey();
+            DefaultMutableTreeNode projectNode = new DefaultMutableTreeNode(
+                    new OpenProjectNode(project, ProjectCatalog.nameOf(project)));
+            for (Path file : group.getValue()) {
+                projectNode.add(new DefaultMutableTreeNode(
+                        new OpenFileNode(file, fileSetFileLabel(project, file))));
+            }
+            hiddenRoot.add(projectNode);
+        }
+        if (!other.isEmpty()) {
+            DefaultMutableTreeNode otherNode = new DefaultMutableTreeNode(
+                    new OpenProjectNode(null, "Other"));
+            for (Path file : other) {
+                otherNode.add(new DefaultMutableTreeNode(
+                        new OpenFileNode(file, fileSetFileLabel(null, file))));
+            }
+            hiddenRoot.add(otherNode);
+        }
+
+        if (hiddenRoot.getChildCount() == 0) {
+            hiddenRoot.add(new DefaultMutableTreeNode("No files"));
+        }
+
+        fileSetFilesTree.setModel(new DefaultTreeModel(hiddenRoot));
+        for (int i = 0; i < hiddenRoot.getChildCount(); i++) {
+            DefaultMutableTreeNode child = (DefaultMutableTreeNode) hiddenRoot.getChildAt(i);
+            fileSetFilesTree.expandPath(new TreePath(child.getPath()));
+        }
+    }
+
+    private static String fileSetFileLabel(Path project, Path file) {
+        String label = openFileLabel(project, file);
+        if (Files.isRegularFile(file)) {
+            return label;
+        }
+        return label + " (missing)";
+    }
+
+    private static boolean isFileSetFilesSelectable(Object value) {
+        if (!(value instanceof DefaultMutableTreeNode node)) {
+            return false;
+        }
+        Object user = node.getUserObject();
+        return user instanceof OpenProjectNode || user instanceof OpenFileNode;
     }
 
     private void rebuildOpenEditorsTree() {
@@ -1147,6 +1344,7 @@ public final class FileTreePanel extends JPanel {
         refreshFileSets();
         selectFileSetName(name);
         tabs.setSelectedIndex(TAB_FILESET);
+        onFileSetsChanged.run();
     }
 
     private void openSelectedFileSet() {
@@ -1208,6 +1406,7 @@ public final class FileTreePanel extends JPanel {
         }
         refreshFileSets();
         selectFileSetName(next);
+        onFileSetsChanged.run();
     }
 
     private void deleteSelectedFileSet() {
@@ -1226,6 +1425,7 @@ public final class FileTreePanel extends JPanel {
         }
         FileSetStore.delete(entry.name());
         refreshFileSets();
+        onFileSetsChanged.run();
     }
 
     private void maybeShowFileSetPopup(MouseEvent e) {
@@ -1286,6 +1486,7 @@ public final class FileTreePanel extends JPanel {
     private void selectFileSetName(String name) {
         if (name == null) {
             fileSetTable.clearSelection();
+            refreshFileSetFiles();
             return;
         }
         for (int i = 0; i < fileSetTableModel.getRowCount(); i++) {
@@ -1296,9 +1497,78 @@ public final class FileTreePanel extends JPanel {
                     fileSetTable.getSelectionModel().setSelectionInterval(viewRow, viewRow);
                     fileSetTable.scrollRectToVisible(fileSetTable.getCellRect(viewRow, 0, true));
                 }
+                refreshFileSetFiles();
                 return;
             }
         }
+        refreshFileSetFiles();
+    }
+
+    private Path selectedFileSetFile() {
+        List<Path> files = selectedFileSetFiles();
+        return files.size() == 1 ? files.get(0) : null;
+    }
+
+    private List<Path> selectedFileSetFiles() {
+        TreePath[] paths = fileSetFilesTree.getSelectionPaths();
+        if (paths == null || paths.length == 0) {
+            return List.of();
+        }
+        LinkedHashSet<Path> files = new LinkedHashSet<>();
+        for (TreePath path : paths) {
+            Object last = path.getLastPathComponent();
+            if (!(last instanceof DefaultMutableTreeNode node)) {
+                continue;
+            }
+            Object user = node.getUserObject();
+            if (user instanceof OpenFileNode fileNode) {
+                files.add(fileNode.path());
+            } else if (user instanceof OpenProjectNode) {
+                for (int i = 0; i < node.getChildCount(); i++) {
+                    DefaultMutableTreeNode child = (DefaultMutableTreeNode) node.getChildAt(i);
+                    if (child.getUserObject() instanceof OpenFileNode fileNode) {
+                        files.add(fileNode.path());
+                    }
+                }
+            }
+        }
+        return List.copyOf(files);
+    }
+
+    private void openSelectedFileSetFile() {
+        Path file = selectedFileSetFile();
+        if (file == null || !Files.isRegularFile(file)) {
+            return;
+        }
+        onPreviewFile.accept(file);
+        onOpenFile.accept(file);
+    }
+
+    private void maybeShowFileSetFilesPopup(MouseEvent e) {
+        if (!e.isPopupTrigger()) {
+            return;
+        }
+        TreePath path = fileSetFilesTree.getPathForLocation(e.getX(), e.getY());
+        if (path != null && !fileSetFilesTree.isPathSelected(path)) {
+            fileSetFilesTree.setSelectionPath(path);
+        }
+        Path selected = selectedFileSetFile();
+        if (selected == null) {
+            return;
+        }
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem open = new JMenuItem("Open");
+        open.setEnabled(Files.isRegularFile(selected));
+        open.addActionListener(ev -> openSelectedFileSetFile());
+        menu.add(open);
+        menu.addSeparator();
+        JMenuItem copyName = new JMenuItem("Copy File Name");
+        copyName.addActionListener(ev -> ClipboardPaths.copyFileName(selected));
+        menu.add(copyName);
+        JMenuItem copyPath = new JMenuItem("Copy Path");
+        copyPath.addActionListener(ev -> ClipboardPaths.copyAbsolutePath(selected));
+        menu.add(copyPath);
+        menu.show(fileSetFilesTree, e.getX(), e.getY());
     }
 
     private void showContextMenu(int x, int y, Path selected) {
@@ -1444,6 +1714,11 @@ public final class FileTreePanel extends JPanel {
 
     public void setOnOpenFileSet(Consumer<List<Path>> onOpenFileSet) {
         this.onOpenFileSet = onOpenFileSet != null ? onOpenFileSet : files -> {
+        };
+    }
+
+    public void setOnFileSetsChanged(Runnable onFileSetsChanged) {
+        this.onFileSetsChanged = onFileSetsChanged != null ? onFileSetsChanged : () -> {
         };
     }
 
@@ -1946,4 +2221,5 @@ public final class FileTreePanel extends JPanel {
             return entry.existingCount() + "/" + entry.fileCount();
         }
     }
+
 }

@@ -182,6 +182,71 @@ public final class SearchService {
         return sorted(queue);
     }
 
+    /**
+     * Search a fixed file list (e.g. FileSet). Include / exclude filters still apply
+     * relative to {@code projectRoot} when it is a directory.
+     */
+    public static List<SearchMatch> findInFiles(
+            List<Path> files,
+            Path projectRoot,
+            String query,
+            boolean matchCase,
+            boolean wholeWord,
+            boolean regex,
+            String includeFiles,
+            String includeDirs,
+            String excludeFiles,
+            String excludeDirs,
+            BooleanSupplier cancelled
+    ) {
+        if (files == null || files.isEmpty() || query == null || query.isEmpty()) {
+            return List.of();
+        }
+        BooleanSupplier stop = cancelled == null ? () -> false : cancelled;
+        Pattern pattern = compile(query, matchCase, wholeWord, regex);
+        FilePathFilter pathFilter = FilePathFilter.parse(includeFiles, includeDirs, excludeFiles, excludeDirs);
+        Path filterRoot = projectRoot != null && Files.isDirectory(projectRoot)
+                ? projectRoot.toAbsolutePath().normalize()
+                : null;
+
+        ConcurrentLinkedQueue<SearchMatch> queue = new ConcurrentLinkedQueue<>();
+        files.parallelStream().forEach(file -> {
+            if (stop.getAsBoolean() || file == null) {
+                return;
+            }
+            Path abs = file.toAbsolutePath().normalize();
+            if (!Files.isRegularFile(abs)) {
+                return;
+            }
+            Path root = filterRoot != null
+                    ? filterRoot
+                    : (abs.getParent() != null ? abs.getParent() : abs);
+            if (!pathFilter.accept(root, abs)) {
+                return;
+            }
+            try {
+                if (Files.size(abs) > MAX_FILE_BYTES) {
+                    return;
+                }
+                String content = readText(abs);
+                if (content == null || stop.getAsBoolean()) {
+                    return;
+                }
+                List<SearchMatch> found = findInText(
+                        content, abs, pattern, query, matchCase, wholeWord, regex);
+                if (!found.isEmpty()) {
+                    queue.addAll(found);
+                }
+            } catch (IOException ignored) {
+                // binary / unreadable
+            }
+        });
+        if (stop.getAsBoolean()) {
+            return List.of();
+        }
+        return sorted(queue);
+    }
+
     private static List<SearchMatch> sorted(ConcurrentLinkedQueue<SearchMatch> queue) {
         List<SearchMatch> matches = new ArrayList<>(queue);
         matches.sort(Comparator

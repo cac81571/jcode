@@ -45,6 +45,8 @@ public final class SearchTabs extends JPanel {
     };
     private Consumer<ReplaceResult> onReplaced = result -> {
     };
+    private Runnable onFileSetsChanged = () -> {
+    };
 
     public SearchTabs(Supplier<Path> workspaceRoot) {
         super(new BorderLayout());
@@ -87,6 +89,27 @@ public final class SearchTabs extends JPanel {
             Component component = tabs.getComponentAt(i);
             if (component instanceof SearchSidebar sidebar) {
                 sidebar.reloadProjectNames();
+            }
+        }
+    }
+
+    /** Reloads File Set dropdowns after Explorer saves / renames / deletes a set. */
+    public void reloadFileSets() {
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            Component component = tabs.getComponentAt(i);
+            if (component instanceof SearchSidebar sidebar) {
+                sidebar.reloadFileSets();
+            }
+        }
+    }
+
+    public void setOnFileSetsChanged(Runnable onFileSetsChanged) {
+        this.onFileSetsChanged = onFileSetsChanged != null ? onFileSetsChanged : () -> {
+        };
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            Component component = tabs.getComponentAt(i);
+            if (component instanceof SearchSidebar sidebar) {
+                sidebar.setOnFileSetsChanged(this.onFileSetsChanged);
             }
         }
     }
@@ -178,6 +201,7 @@ public final class SearchTabs extends JPanel {
         sidebar.setOnOpenInEditor(request -> onOpenInEditor.accept(request));
         sidebar.setOnOpenTable(request -> onOpenTable.accept(request));
         sidebar.setOnReplaced(result -> onReplaced.accept(result));
+        sidebar.setOnFileSetsChanged(() -> onFileSetsChanged.run());
         sidebar.setOnSearched(query -> rename(sidebar, query));
     }
 

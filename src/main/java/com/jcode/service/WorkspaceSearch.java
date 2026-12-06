@@ -30,8 +30,24 @@ public final class WorkspaceSearch {
             String includeFiles,
             String includeDirs,
             String excludeFiles,
-            String excludeDirs
+            String excludeDirs,
+            /** When non-null, search only these paths (FileSet / explicit file list). */
+            List<Path> onlyFiles
     ) {
+        public Request(
+                Path root,
+                String query,
+                boolean matchCase,
+                boolean wholeWord,
+                boolean regex,
+                String includeFiles,
+                String includeDirs,
+                String excludeFiles,
+                String excludeDirs
+        ) {
+            this(root, query, matchCase, wholeWord, regex,
+                    includeFiles, includeDirs, excludeFiles, excludeDirs, null);
+        }
     }
 
     public record Outcome(Engine engine, boolean cancelled, String summarySuffix, String error) {
@@ -121,18 +137,35 @@ public final class WorkspaceSearch {
             String suffix
     ) {
         try {
-            List<SearchMatch> matches = SearchService.findInWorkspace(
-                    request.root(),
-                    request.query(),
-                    request.matchCase(),
-                    request.wholeWord(),
-                    request.regex(),
-                    request.includeFiles(),
-                    request.includeDirs(),
-                    request.excludeFiles(),
-                    request.excludeDirs(),
-                    handle::isCancelled
-            );
+            List<SearchMatch> matches;
+            if (request.onlyFiles() != null) {
+                matches = SearchService.findInFiles(
+                        request.onlyFiles(),
+                        request.root(),
+                        request.query(),
+                        request.matchCase(),
+                        request.wholeWord(),
+                        request.regex(),
+                        request.includeFiles(),
+                        request.includeDirs(),
+                        request.excludeFiles(),
+                        request.excludeDirs(),
+                        handle::isCancelled
+                );
+            } else {
+                matches = SearchService.findInWorkspace(
+                        request.root(),
+                        request.query(),
+                        request.matchCase(),
+                        request.wholeWord(),
+                        request.regex(),
+                        request.includeFiles(),
+                        request.includeDirs(),
+                        request.excludeFiles(),
+                        request.excludeDirs(),
+                        handle::isCancelled
+                );
+            }
             if (handle.isCancelled()) {
                 return Outcome.ofCancelled(Engine.JAVA);
             }

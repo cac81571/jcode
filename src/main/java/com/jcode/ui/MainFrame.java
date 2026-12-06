@@ -498,6 +498,7 @@ public final class MainFrame extends JFrame {
         fileTree.setOnOpenFile(this::openFile);
         fileTree.setOnCloseFile(editors::close);
         fileTree.setOnOpenFileSet(this::openFileSet);
+        fileTree.setOnFileSetsChanged(searchTabs::reloadFileSets);
         fileTree.setOnPreviewFile(this::previewOutline);
         fileTree.setOnShowFileHistory(this::showFileHistory);
         fileTree.setOnSearchDirectory(this::searchInDirectory);
@@ -507,6 +508,7 @@ public final class MainFrame extends JFrame {
         fileTree.setOnBrowseFolder(this::openFolder);
         fileTree.setOnForgetProject(this::forgetProject);
         fileTree.setOnProjectNamesChanged(searchTabs::reloadProjectNames);
+        searchTabs.setOnFileSetsChanged(fileTree::refreshFileSets);
         searchTabs.setActiveFileSupplier(() -> {
             CodeEditorPane editor = editors.getActiveEditor();
             if (editor == null || editor.isVirtual()) {

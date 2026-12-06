@@ -125,6 +125,26 @@ class RipgrepSearchTest {
     }
 
     @Test
+    void onlyFilesLimitsSearchToFileSet() throws Exception {
+        Assumptions.assumeTrue(rg != null, "ripgrep is not installed");
+        Path only = root.resolve("src/A.java");
+        List<SearchMatch> matches = new ArrayList<>();
+        WorkspaceSearch.Outcome outcome = WorkspaceSearch.run(
+                rg,
+                new WorkspaceSearch.Request(
+                        root, "hello", false, false, false, null, null, null, null, List.of(only)),
+                new WorkspaceSearch.Handle(),
+                matches::addAll);
+        assertNull(outcome.error(), outcome.error());
+        assertFalse(outcome.cancelled());
+        Set<String> files = new TreeSet<>();
+        for (SearchMatch match : matches) {
+            files.add(root.relativize(match.file()).toString().replace('\\', '/'));
+        }
+        assertEquals(Set.of("src/A.java"), files);
+    }
+
+    @Test
     void cancelKillsTheProcess() throws Exception {
         Assumptions.assumeTrue(Files.isExecutable(Path.of("/bin/sh")),
                 "cancelling a shell script needs /bin/sh");
