@@ -8,8 +8,11 @@ import com.jcode.service.RecentItems;
 import com.jcode.service.RipgrepLocator;
 import com.jcode.service.SearchService;
 import com.jcode.service.WorkspaceFiles;
+import com.jcode.service.jakartaee.JakartaModel;
+import com.jcode.service.jakartaee.JakartaProjectIndex;
 import com.jcode.ui.editor.CodeEditorPane;
 import com.jcode.ui.editor.EditorTabManager;
+import com.jcode.ui.editor.JakartaEePanel;
 import com.jcode.ui.editor.JavaOutlinePanel;
 import com.jcode.ui.explorer.FileHistoryPanel;
 import com.jcode.ui.explorer.FileTreePanel;
@@ -61,12 +64,15 @@ public final class MainFrame extends JFrame {
     private final GitPanel gitPanel = new GitPanel();
     private final FileHistoryPanel fileHistoryPanel = new FileHistoryPanel();
     private final JavaOutlinePanel javaOutlinePanel = new JavaOutlinePanel();
+    private final JakartaEePanel jakartaEePanel = new JakartaEePanel();
+    private final JTabbedPane rightSideTabs = new JTabbedPane(JTabbedPane.TOP);
     private final FindReplaceBar findReplaceBar = new FindReplaceBar(editors::getActiveEditor);
     private final StatusBar statusBar = new StatusBar();
     private final JTabbedPane activityBar = new JTabbedPane(JTabbedPane.TOP);
     private final Timer outlineTimer = new Timer(300, e -> refreshOutline());
     /** Drops a disk preview that finishes after a newer file was selected. */
     private int outlineGeneration;
+    private int jakartaGeneration;
     private JSplitPane editorSplit;
     private JSplitPane sideSplit;
     private boolean fileHistoryVisible;
@@ -227,9 +233,24 @@ public final class MainFrame extends JFrame {
                 editor.goTo(line, 1);
             }
         });
+        jakartaEePanel.setOnJump(target -> {
+            if (target == null || target.file() == null) {
+                return;
+            }
+            openFile(target.file());
+            SwingUtilities.invokeLater(() -> {
+                CodeEditorPane editor = editors.getActiveEditor();
+                if (editor != null && !editor.isVirtual()) {
+                    editor.goTo(target.line(), 1);
+                }
+            });
+        });
+        jakartaEePanel.setOnAnalyze(this::analyzeJakartaEe);
+        rightSideTabs.addTab("Outline", javaOutlinePanel);
+        rightSideTabs.addTab("JakartaEE", jakartaEePanel);
         outlineTimer.setRepeats(false);
 
-        sideSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, javaOutlinePanel, null);
+        sideSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, rightSideTabs, null);
         sideSplit.setResizeWeight(1.0);
         sideSplit.setDividerSize(0);
         sideSplit.setContinuousLayout(true);
@@ -812,7 +833,7 @@ public final class MainFrame extends JFrame {
         }
         editorSplit.setDividerSize(6);
         if (showOutline && fileHistoryVisible) {
-            sideSplit.setTopComponent(javaOutlinePanel);
+            sideSplit.setTopComponent(rightSideTabs);
             sideSplit.setBottomComponent(fileHistoryPanel);
             sideSplit.setDividerSize(6);
             editorSplit.setResizeWeight(2.0 / 3.0);
@@ -825,7 +846,7 @@ public final class MainFrame extends JFrame {
         }
         if (showOutline) {
             editorSplit.setResizeWeight(2.0 / 3.0);
-            editorSplit.setRightComponent(javaOutlinePanel);
+            editorSplit.setRightComponent(rightSideTabs);
             javax.swing.SwingUtilities.invokeLater(this::applyExplorerColumnRatios);
             return;
         }
@@ -890,9 +911,12 @@ public final class MainFrame extends JFrame {
             return;
         }
         String name = path.getFileName() == null ? "" : path.getFileName().toString();
-        if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".java")) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (!lower.endsWith(".java")) {
             outlineGeneration++;
-            javaOutlinePanel.showMessage("Not a Java file");
+            javaOutlinePanel.showMessage(lower.endsWith(".xhtml") || lower.endsWith(".xml")
+                    ? "Outline is for Java files"
+                    : "Not a Java file");
             return;
         }
         CodeEditorPane open = editors.findOpen(path);
@@ -930,6 +954,40 @@ public final class MainFrame extends JFrame {
     private void showOutlineFor(Path path, String source) {
         String name = path.getFileName() == null ? "" : path.getFileName().toString();
         javaOutlinePanel.showSource(name, source == null ? "" : source);
+    }
+
+    private void analyzeJakartaEe() {
+        CodeEditorPane editor = editors.getActiveEditor();
+        if (editor == null || editor.isVirtual()) {
+            jakartaGeneration++;
+            jakartaEePanel.showMessage("Open a file");
+            return;
+        }
+        Path path = editor.getFile();
+        final int generation = ++jakartaGeneration;
+        final String label = path.getFileName() == null ? path.toString() : path.getFileName().toString();
+        jakartaEePanel.setAnalyzeEnabled(false);
+        jakartaEePanel.showMessage("Analyzing…");
+        new SwingWorker<JakartaModel, Void>() {
+            @Override
+            protected JakartaModel doInBackground() throws Exception {
+                Path root = JakartaProjectIndex.resolveProjectRoot(path);
+                return JakartaProjectIndex.build(root);
+            }
+
+            @Override
+            protected void done() {
+                jakartaEePanel.setAnalyzeEnabled(true);
+                if (generation != jakartaGeneration) {
+                    return;
+                }
+                try {
+                    jakartaEePanel.showView(get(), path, label);
+                } catch (Exception ex) {
+                    jakartaEePanel.showMessage("Unable to analyze JakartaEE");
+                }
+            }
+        }.execute();
     }
 
     private void openInExternalEditor() {

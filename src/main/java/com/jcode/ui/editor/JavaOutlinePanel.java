@@ -153,7 +153,7 @@ public final class JavaOutlinePanel extends JPanel {
     }
 
     public void showSource(String fileName, String source) {
-        title.setText("Outline — " + (fileName == null ? "" : fileName));
+        title.setText((fileName == null ? "" : fileName));
         types = flattenTypes(JavaOutlineParser.parse(source));
         applyView();
     }
