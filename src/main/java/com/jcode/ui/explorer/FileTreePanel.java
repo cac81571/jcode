@@ -91,6 +91,7 @@ public final class FileTreePanel extends JPanel {
     private final JButton browseProjectBtn = new JButton("Open Folder…");
     private final JButton removeProjectBtn = new JButton("Remove");
     private final JButton saveFileSetBtn = new JButton("Save File Set");
+    private final JButton saveFileSetOnTabBtn = new JButton("Save File Set");
     private final JButton openFileSetBtn = new JButton("Open");
     private final JButton renameFileSetBtn = new JButton("Rename");
     private final JButton deleteFileSetBtn = new JButton("Delete");
@@ -218,10 +219,8 @@ public final class FileTreePanel extends JPanel {
         openEditorsScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         openEditorsScroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
 
-        saveFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
-        saveFileSetBtn.setFocusable(false);
-        saveFileSetBtn.setToolTipText("Save current OpenFiles as a named file set");
-        saveFileSetBtn.addActionListener(e -> saveCurrentFileSet());
+        styleSaveFileSetButton(saveFileSetBtn);
+        styleSaveFileSetButton(saveFileSetOnTabBtn);
         JPanel openActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         openActions.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
         openActions.add(saveFileSetBtn);
@@ -245,6 +244,7 @@ public final class FileTreePanel extends JPanel {
         deleteFileSetBtn.addActionListener(e -> deleteSelectedFileSet());
         JPanel fileSetActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         fileSetActions.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+        fileSetActions.add(saveFileSetOnTabBtn);
         fileSetActions.add(openFileSetBtn);
         fileSetActions.add(renameFileSetBtn);
         fileSetActions.add(deleteFileSetBtn);
@@ -700,7 +700,7 @@ public final class FileTreePanel extends JPanel {
             openEditorFiles = List.copyOf(normalized);
         }
         rebuildOpenEditorsTree();
-        saveFileSetBtn.setEnabled(!openEditorFiles.isEmpty());
+        updateSaveFileSetEnabled();
     }
 
     public void refreshFileSets() {
@@ -1258,6 +1258,20 @@ public final class FileTreePanel extends JPanel {
         openFileSetBtn.setEnabled(selected);
         renameFileSetBtn.setEnabled(selected);
         deleteFileSetBtn.setEnabled(selected);
+        updateSaveFileSetEnabled();
+    }
+
+    private void updateSaveFileSetEnabled() {
+        boolean enabled = !openEditorFiles.isEmpty();
+        saveFileSetBtn.setEnabled(enabled);
+        saveFileSetOnTabBtn.setEnabled(enabled);
+    }
+
+    private void styleSaveFileSetButton(JButton button) {
+        button.setMargin(new Insets(2, 8, 2, 8));
+        button.setFocusable(false);
+        button.setToolTipText("Save current OpenFiles as a named file set");
+        button.addActionListener(e -> saveCurrentFileSet());
     }
 
     private FileSetEntry selectedFileSetEntry() {
