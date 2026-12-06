@@ -114,9 +114,12 @@ public final class DiffViewerPanel extends JPanel {
 
         sideSplit.setResizeWeight(0.5);
         sideSplit.setContinuousLayout(true);
-        leftScroll.setLineNumbersEnabled(true);
-        rightScroll.setLineNumbersEnabled(true);
-        unifiedScroll.setLineNumbersEnabled(true);
+        // Display rows are padded / prefixed for the diff view, so sequential
+        // editor line numbers would not match the real file. Hide until a
+        // custom old/new gutter exists.
+        leftScroll.setLineNumbersEnabled(false);
+        rightScroll.setLineNumbersEnabled(false);
+        unifiedScroll.setLineNumbersEnabled(false);
 
         // Keep vertical scroll in sync for side-by-side
         final boolean[] syncing = {false};
@@ -534,7 +537,7 @@ public final class DiffViewerPanel extends JPanel {
             List<Color> colors,
             List<Object> tags
     ) {
-        scroll.setLineNumbersEnabled(true);
+        scroll.setLineNumbersEnabled(false);
         for (int i = 0; i < colors.size(); i++) {
             Color color = colors.get(i);
             if (color == null) {
