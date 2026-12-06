@@ -61,41 +61,25 @@ final class RipgrepCommand {
     private static void addGlobs(List<String> args, WorkspaceSearch.Request request) {
         List<String> fileIncludes = split(request.includeFiles());
         List<String> dirIncludes = split(request.includeDirs());
-        List<String> extIncludes = new ArrayList<>(FilePathFilter.parseExtensions(request.includeExts()));
         List<String> positive = new ArrayList<>();
         if (fileIncludes.isEmpty() && dirIncludes.isEmpty()) {
-            if (!extIncludes.isEmpty()) {
-                for (String ext : extIncludes) {
-                    positive.add("*." + ext);
-                }
-            } else {
-                for (String ext : SearchService.textExtensions()) {
-                    positive.add("*." + ext);
-                }
-                positive.addAll(SearchService.specialTextFiles());
+            for (String ext : SearchService.textExtensions()) {
+                positive.add("*." + ext);
             }
+            positive.addAll(SearchService.specialTextFiles());
         } else if (dirIncludes.isEmpty()) {
             for (String pattern : fileIncludes) {
-                addFileIncludeGlob(positive, pattern);
+                positive.add(toRgGlob(pattern));
             }
         } else if (fileIncludes.isEmpty()) {
-            if (extIncludes.isEmpty()) {
-                for (String dir : dirIncludes) {
-                    positive.add(dirGlob(dir));
-                }
-            } else {
-                for (String dir : dirIncludes) {
-                    String dirPattern = dirGlob(dir);
-                    for (String ext : extIncludes) {
-                        positive.add(combine(dirPattern, "*." + ext));
-                    }
-                }
+            for (String dir : dirIncludes) {
+                positive.add(dirGlob(dir));
             }
         } else {
             for (String dir : dirIncludes) {
                 String dirPattern = dirGlob(dir);
                 for (String file : fileIncludes) {
-                    addFileIncludeGlob(positive, combine(dirPattern, toRgGlob(file)));
+                    positive.add(combine(dirPattern, toRgGlob(file)));
                 }
             }
         }
@@ -118,18 +102,6 @@ final class RipgrepCommand {
         }
         args.add("--glob");
         args.add(glob);
-    }
-
-    /** Extensionless File patterns also match {@code name.*} (Ext filters refine later). */
-    private static void addFileIncludeGlob(List<String> positive, String pattern) {
-        String glob = toRgGlob(pattern);
-        if (glob.isEmpty()) {
-            return;
-        }
-        positive.add(glob);
-        if (FilePathFilter.isExtensionAgnosticFilePattern(pattern)) {
-            positive.add(toRgGlob(pattern + ".*"));
-        }
     }
 
     static List<String> split(String text) {

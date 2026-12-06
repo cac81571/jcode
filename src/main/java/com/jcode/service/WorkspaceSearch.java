@@ -30,24 +30,8 @@ public final class WorkspaceSearch {
             String includeFiles,
             String includeDirs,
             String excludeFiles,
-            String excludeDirs,
-            String includeExts,
-            String excludeExts
+            String excludeDirs
     ) {
-        public Request(
-                Path root,
-                String query,
-                boolean matchCase,
-                boolean wholeWord,
-                boolean regex,
-                String includeFiles,
-                String includeDirs,
-                String excludeFiles,
-                String excludeDirs
-        ) {
-            this(root, query, matchCase, wholeWord, regex,
-                    includeFiles, includeDirs, excludeFiles, excludeDirs, null, null);
-        }
     }
 
     public record Outcome(Engine engine, boolean cancelled, String summarySuffix, String error) {
@@ -147,8 +131,6 @@ public final class WorkspaceSearch {
                     request.includeDirs(),
                     request.excludeFiles(),
                     request.excludeDirs(),
-                    request.includeExts(),
-                    request.excludeExts(),
                     handle::isCancelled
             );
             if (handle.isCancelled()) {

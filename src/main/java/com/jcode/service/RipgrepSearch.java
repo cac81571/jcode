@@ -41,12 +41,7 @@ final class RipgrepSearch {
         }
         Path root = request.root().toAbsolutePath().normalize();
         FilePathFilter filter = FilePathFilter.parse(
-                request.includeFiles(),
-                request.includeDirs(),
-                request.excludeFiles(),
-                request.excludeDirs(),
-                request.includeExts(),
-                request.excludeExts());
+                request.includeFiles(), request.includeDirs(), request.excludeFiles(), request.excludeDirs());
         boolean asciiLiteral = !request.regex() && isAscii(request.query());
         Emitter emitter = new Emitter(onBatch);
         Set<Path> utf8Files = new HashSet<>();

@@ -87,7 +87,7 @@ public final class SearchService {
 
         return findInWorkspace(
                 root, query, matchCase, wholeWord, regex,
-                includeFiles, includeDirs, excludeFiles, excludeDirs, null, null, () -> false);
+                includeFiles, includeDirs, excludeFiles, excludeDirs, () -> false);
     }
 
     public static List<SearchMatch> findInWorkspace(
@@ -100,25 +100,6 @@ public final class SearchService {
             String includeDirs,
             String excludeFiles,
             String excludeDirs,
-            BooleanSupplier cancelled
-    ) throws IOException {
-        return findInWorkspace(
-                root, query, matchCase, wholeWord, regex,
-                includeFiles, includeDirs, excludeFiles, excludeDirs, null, null, cancelled);
-    }
-
-    public static List<SearchMatch> findInWorkspace(
-            Path root,
-            String query,
-            boolean matchCase,
-            boolean wholeWord,
-            boolean regex,
-            String includeFiles,
-            String includeDirs,
-            String excludeFiles,
-            String excludeDirs,
-            String includeExts,
-            String excludeExts,
             BooleanSupplier cancelled
     ) throws IOException {
         if (root == null || !Files.isDirectory(root) || query == null || query.isEmpty()) {
@@ -127,8 +108,7 @@ public final class SearchService {
         BooleanSupplier stop = cancelled == null ? () -> false : cancelled;
 
         Pattern pattern = compile(query, matchCase, wholeWord, regex);
-        FilePathFilter pathFilter = FilePathFilter.parse(
-                includeFiles, includeDirs, excludeFiles, excludeDirs, includeExts, excludeExts);
+        FilePathFilter pathFilter = FilePathFilter.parse(includeFiles, includeDirs, excludeFiles, excludeDirs);
         Path absoluteRoot = root.toAbsolutePath().normalize();
 
         List<Path> files = new ArrayList<>();
