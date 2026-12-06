@@ -13,6 +13,7 @@ import org.fife.ui.rtextarea.RTextScrollPane;
 import org.fife.ui.rtextarea.SmartHighlightPainter;
 
 import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
@@ -20,6 +21,7 @@ import javax.swing.text.DocumentFilter;
 import javax.swing.text.Highlighter;
 import java.awt.Color;
 import java.awt.event.InputEvent;
+import java.awt.event.MouseWheelEvent;
 import java.awt.event.MouseWheelListener;
 import java.io.IOException;
 import java.io.InputStream;
@@ -417,6 +419,8 @@ public final class CodeEditorPane {
     }
 
     private void installFontZoomWheel() {
+        // A MouseWheelListener on the text area swallows wheel events so the
+        // scroll pane never sees them — forward non-Ctrl wheels back to it.
         MouseWheelListener zoom = e -> {
             if ((e.getModifiersEx() & InputEvent.CTRL_DOWN_MASK) == 0) {
                 return;
@@ -428,8 +432,16 @@ public final class CodeEditorPane {
             }
             e.consume();
         };
-        textArea.addMouseWheelListener(zoom);
         scrollPane.addMouseWheelListener(zoom);
+        textArea.addMouseWheelListener(e -> {
+            if ((e.getModifiersEx() & InputEvent.CTRL_DOWN_MASK) != 0) {
+                zoom.mouseWheelMoved(e);
+                return;
+            }
+            MouseWheelEvent forwarded = (MouseWheelEvent) SwingUtilities.convertMouseEvent(
+                    textArea, e, scrollPane);
+            scrollPane.dispatchEvent(forwarded);
+        });
     }
 
     /** Swing only breaks lines on LF. A leftover CR is invisible here and becomes an extra line in external editors. */
