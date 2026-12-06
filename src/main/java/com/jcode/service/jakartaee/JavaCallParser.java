@@ -1,5 +1,6 @@
 package com.jcode.service.jakartaee;
 
+import com.jcode.service.JavaOutlineParser;
 import com.jcode.service.jakartaee.JakartaModel.Crud;
 import com.jcode.service.jakartaee.JakartaModel.Location;
 import com.jcode.service.jakartaee.JakartaModel.Node;
@@ -36,7 +37,7 @@ public final class JavaCallParser {
             // Modifiers are optional (interface methods often omit "public").
             "(?m)^[ \\t]*(?:(?:public|protected|private|static|final|abstract|default|synchronized|native|strictfp)\\s+)*"
                     + "(?:<[^;{]+>\\s+)?"
-                    + "(?:([\\w.$]+)(?:\\s*<[^;{]+>)?(?:\\s*\\[\\])*\\s+)?"
+                    + "(?:([\\w.$]+(?:\\s*<[^;{]+>)?(?:\\s*\\[\\])*)\\s+)?"
                     + "(\\w+)\\s*\\(([^;{]*)\\)\\s*(?:throws\\s+[^{;]+)?\\s*(\\{|;)");
     private static final Pattern CALL = Pattern.compile(
             "\\b([a-zA-Z_][\\w$]*)\\.([a-zA-Z_][\\w$]*)\\s*\\(");
@@ -58,6 +59,8 @@ public final class JavaCallParser {
 
     public record MethodInfo(
             String name,
+            /** Outline-style display label: {@code name(Type) : Return}. */
+            String label,
             int line,
             boolean abstractOrInterface,
             List<Call> calls,
@@ -65,6 +68,9 @@ public final class JavaCallParser {
             String annotationSql,
             Crud annotationCrud
     ) {
+        public MethodInfo {
+            label = label == null || label.isBlank() ? name : label;
+        }
     }
 
     public record TypeInfo(
@@ -135,7 +141,7 @@ public final class JavaCallParser {
         }
 
         Kind kind = classify(simple, named, isInterface, MAPPER_ANN.matcher(source).find(), interfaces);
-        List<MethodInfo> methods = parseMethods(source, fieldTypes, isInterface);
+        List<MethodInfo> methods = parseMethods(source, fieldTypes, isInterface, simple);
 
         return new TypeInfo(file, packageName, simple, fqcn, kind, named, interfaces, injected, methods);
     }
@@ -166,7 +172,7 @@ public final class JavaCallParser {
                 continue;
             }
             NodeId classId = JakartaModel.beanId(info.simpleName(), method.name());
-            model.put(new Node(classId, info.simpleName(), method.name(), "", new Location(file, method.line())));
+            model.put(new Node(classId, info.simpleName(), method.label(), "", new Location(file, method.line())));
             if (info.named() != null) {
                 NodeId namedId = JakartaModel.beanId(info.named(), method.name());
                 model.alias(namedId, classId);
@@ -198,7 +204,7 @@ public final class JavaCallParser {
                 continue;
             }
             NodeId serviceId = JakartaModel.serviceId(serviceName, method.name());
-            Node serviceNode = new Node(serviceId, serviceName, method.name(), "", new Location(file, method.line()));
+            Node serviceNode = new Node(serviceId, serviceName, method.label(), "", new Location(file, method.line()));
             if (info.kind() == Kind.SERVICE_IMPL) {
                 model.putForce(serviceNode);
             } else {
@@ -229,7 +235,7 @@ public final class JavaCallParser {
         for (MethodInfo method : info.methods()) {
             NodeId daoId = JakartaModel.daoId(info.simpleName(), method.name());
             String sql = method.annotationSql() == null ? "" : compact(method.annotationSql(), 120);
-            model.put(new Node(daoId, info.simpleName(), method.name(), sql, new Location(file, method.line())));
+            model.put(new Node(daoId, info.simpleName(), method.label(), sql, new Location(file, method.line())));
             for (String key : method.sqlSessionKeys()) {
                 String stmt = key.contains(".") ? key.substring(key.lastIndexOf('.') + 1) : key;
                 String type = key.contains(".")
@@ -262,18 +268,24 @@ public final class JavaCallParser {
         model.link(from, daoId);
     }
 
-    private static List<MethodInfo> parseMethods(String source, Map<String, String> fieldTypes, boolean isInterface) {
+    private static List<MethodInfo> parseMethods(
+            String source,
+            Map<String, String> fieldTypes,
+            boolean isInterface,
+            String typeName
+    ) {
         List<MethodInfo> methods = new ArrayList<>();
         String code = maskCommentsAndStrings(source);
         Matcher m = METHOD.matcher(code);
         while (m.find()) {
             String returnType = m.group(1);
             String name = m.group(2);
+            String params = m.group(3) == null ? "" : m.group(3);
             if (name == null || "if".equals(name) || "for".equals(name) || "while".equals(name)
                     || "switch".equals(name) || "catch".equals(name) || "return".equals(name)) {
                 continue;
             }
-            // Skip constructors later by caller; keep all for now.
+            boolean constructor = returnType == null && name.equals(typeName);
             boolean noBody = ";".equals(m.group(4));
             int start = m.end();
             int line = lineAt(source, m.start(2));
@@ -318,7 +330,9 @@ public final class JavaCallParser {
                 annSql = lastSql;
                 annCrud = SqlTableExtractor.crudFromTag(lastTag);
             }
-            methods.add(new MethodInfo(name, line, isInterface || noBody, calls, sqlKeys, annSql, annCrud));
+            String label = JavaOutlineParser.formatMethodLabel(name, params, returnType, constructor);
+            methods.add(new MethodInfo(
+                    name, label, line, isInterface || noBody, calls, sqlKeys, annSql, annCrud));
         }
         return methods;
     }

@@ -407,7 +407,19 @@ public final class JavaOutlineParser {
         return new String[]{type, name.replace("[]", "")};
     }
 
-    private static String shortType(String type) {
+    /**
+     * Outline-style method display: {@code name(Type, Type) : Return}.
+     * Constructors omit the return type suffix.
+     */
+    public static String formatMethodLabel(String name, String params, String returnType, boolean constructor) {
+        String label = name + "(" + compactParams(params == null ? "" : params) + ")";
+        if (!constructor && returnType != null && !returnType.isBlank()) {
+            label = label + " : " + shortType(returnType);
+        }
+        return label;
+    }
+
+    static String shortType(String type) {
         String t = type.trim();
         if (t.isEmpty()) {
             return "";
@@ -416,7 +428,7 @@ public final class JavaOutlineParser {
         return space >= 0 ? t.substring(space + 1) : t;
     }
 
-    private static String compactParams(String params) {
+    static String compactParams(String params) {
         String p = params.trim();
         if (p.isEmpty()) {
             return "";

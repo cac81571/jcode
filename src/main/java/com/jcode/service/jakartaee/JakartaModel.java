@@ -84,19 +84,39 @@ public final class JakartaModel {
             nodes.put(node.id(), node);
             return;
         }
-        // Keep the richer SQL/snippet; prefer a later location when the previous had none.
+        // Keep the richer SQL/snippet; prefer Outline-style method labels over bare names;
+        // prefer a later location when the previous had none.
+        String col2 = preferMethodLabel(previous.col2(), node.col2());
         String col3 = !previous.col3().isBlank() ? previous.col3() : node.col3();
         Location loc = previous.location() != null && previous.location().file() != null
                 ? previous.location()
                 : node.location();
         if ((previous.col3().isBlank() && !node.col3().isBlank())
-                || (previous.location() == null || previous.location().file() == null)) {
-            nodes.put(node.id(), new Node(node.id(), previous.col1(), previous.col2(), col3, loc != null ? loc : node.location()));
+                || (previous.location() == null || previous.location().file() == null)
+                || !col2.equals(previous.col2())) {
+            nodes.put(node.id(), new Node(node.id(), previous.col1(), col2, col3, loc != null ? loc : node.location()));
             return;
         }
         if (!node.col3().isBlank() && previous.col3().isBlank()) {
-            nodes.put(node.id(), new Node(previous.id(), previous.col1(), previous.col2(), node.col3(), loc));
+            nodes.put(node.id(), new Node(previous.id(), previous.col1(), col2, node.col3(), loc));
         }
+    }
+
+    /** Prefer {@code name(Type) : Return} over a bare {@code name} from a call-site stub. */
+    private static String preferMethodLabel(String previous, String next) {
+        if (previous == null || previous.isBlank()) {
+            return next == null ? "" : next;
+        }
+        if (next == null || next.isBlank()) {
+            return previous;
+        }
+        if (next.startsWith(previous + "(") || next.startsWith(previous + " :")) {
+            return next;
+        }
+        if (previous.startsWith(next + "(") || previous.startsWith(next + " :")) {
+            return previous;
+        }
+        return previous;
     }
 
     /** Replaces an existing node (used when an Impl should own the Service method location). */

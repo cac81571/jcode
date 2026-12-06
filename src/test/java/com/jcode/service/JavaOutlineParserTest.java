@@ -37,9 +37,13 @@ class JavaOutlineParserTest {
                 .filter(s -> s.kind() == Kind.METHOD)
                 .map(Symbol::label)
                 .toList();
-        assertTrue(methods.stream().anyMatch(m -> m.startsWith("findById(")), methods.toString());
-        assertTrue(methods.stream().anyMatch(m -> m.startsWith("delete(")), methods.toString());
-        assertTrue(methods.stream().anyMatch(m -> m.startsWith("label(")), methods.toString());
+        assertTrue(methods.contains("findById(long) : Order"), methods.toString());
+        assertTrue(methods.contains("delete(long) : void"), methods.toString());
+        assertTrue(methods.contains("label() : String"), methods.toString());
+
+        assertEquals(
+                "findById(long) : Order",
+                JavaOutlineParser.formatMethodLabel("findById", "long id", "Order", false));
 
         List<String> fields = type.children().stream()
                 .filter(s -> s.kind() == Kind.FIELD)

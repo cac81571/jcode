@@ -46,9 +46,17 @@ class JavaCallParserTest {
                 .filter(n -> n.layer() == Layer.SERVICE)
                 .map(n -> n.col1() + "." + n.col2())
                 .collect(Collectors.toSet());
+        // Call-site stubs keep the bare name until the callee definition is indexed.
         assertTrue(serviceKeys.contains("OrderService.findOrders"), serviceKeys.toString());
         assertTrue(serviceKeys.contains("OrderService.delete"), serviceKeys.toString());
         assertTrue(serviceKeys.stream().noneMatch(k -> k.contains("fake")), serviceKeys.toString());
+
+        Node search = model.get(JakartaModel.beanId("OrderBean", "search"));
+        assertNotNull(search);
+        assertEquals("search() : String", search.col2());
+        Node delete = model.get(JakartaModel.beanId("OrderBean", "delete"));
+        assertNotNull(delete);
+        assertEquals("delete(Long) : void", delete.col2());
     }
 
     @Test
@@ -76,8 +84,11 @@ class JavaCallParserTest {
         assertNotNull(model.get(JakartaModel.beanId("legacyReport", "export")));
         assertNotNull(model.get(JakartaModel.beanId("LegacyReportBean", "export")));
         assertTrue(model.allNodes().stream().anyMatch(n ->
-                n.layer() == Layer.DAO && n.col1().equals("CustomerDao") && n.col2().equals("findAll")),
+                n.layer() == Layer.DAO && n.col1().equals("CustomerDao") && n.col2().startsWith("findAll")),
                 model.allNodes().toString());
+        Node export = model.get(JakartaModel.beanId("LegacyReportBean", "export"));
+        assertNotNull(export);
+        assertEquals("export() : void", export.col2());
     }
 
     @Test
@@ -132,9 +143,34 @@ class JavaCallParserTest {
                 .filter(n -> n.layer() == Layer.DAO)
                 .map(n -> n.col1() + "." + n.col2())
                 .collect(Collectors.toSet());
-        assertTrue(dao.contains("OrderMapper.selectAll"), dao.toString());
-        assertTrue(dao.contains("OrderMapper.selectByCustomer"), dao.toString());
+        assertTrue(dao.stream().anyMatch(k -> k.startsWith("OrderMapper.selectAll")), dao.toString());
+        assertTrue(dao.stream().anyMatch(k -> k.startsWith("OrderMapper.selectByCustomer")), dao.toString());
         Node service = model.get(JakartaModel.serviceId("OrderService", "findOrders"));
         assertNotNull(service);
+        assertEquals("findOrders(Long) : java.util.List", service.col2());
+    }
+
+    @Test
+    void daoMethodLabelMatchesOutlineStyle() {
+        String source = """
+                package com.example.dao;
+                import org.apache.ibatis.annotations.Select;
+                public interface InventoryMapper {
+                    @Select("SELECT stock FROM inv.inventory WHERE item_id = #{itemId}")
+                    int countStock(Long itemId);
+
+                    int decrease(Long itemId, int qty);
+                }
+                """;
+        TypeInfo info = JavaCallParser.parse(Path.of("InventoryMapper.java"), source);
+        assertNotNull(info);
+        JakartaModel model = new JakartaModel();
+        JavaCallParser.contribute(model, info);
+        Node countStock = model.get(JakartaModel.daoId("InventoryMapper", "countStock"));
+        assertNotNull(countStock);
+        assertEquals("countStock(Long) : int", countStock.col2());
+        Node decrease = model.get(JakartaModel.daoId("InventoryMapper", "decrease"));
+        assertNotNull(decrease);
+        assertEquals("decrease(Long, int) : int", decrease.col2());
     }
 }
