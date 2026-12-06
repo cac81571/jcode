@@ -57,7 +57,7 @@ public final class JavaOutlinePanel extends JPanel {
         }
     }
 
-    private final JLabel title = new JLabel("Outline");
+    private final JLabel title = new JLabel("Java");
     private final JLabel status = new JLabel(" ");
     private final JTextField filterField = new JTextField();
     private final JRadioButton fieldSource = new JRadioButton("Source order", true);
@@ -159,7 +159,7 @@ public final class JavaOutlinePanel extends JPanel {
     }
 
     public void showMessage(String message) {
-        title.setText("Outline");
+        title.setText("Java");
         types = List.of();
         suppress = true;
         try {

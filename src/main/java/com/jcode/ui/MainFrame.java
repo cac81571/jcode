@@ -247,7 +247,7 @@ public final class MainFrame extends JFrame {
             });
         });
         jakartaEePanel.setOnAnalyze(this::analyzeJakartaEe);
-        rightSideTabs.addTab("Outline", javaOutlinePanel);
+        rightSideTabs.addTab("Java", javaOutlinePanel);
         rightSideTabs.addTab("JakartaEE", jakartaEePanel);
         outlineTimer.setRepeats(false);
 
