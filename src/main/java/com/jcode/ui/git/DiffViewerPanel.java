@@ -665,7 +665,8 @@ public final class DiffViewerPanel extends JPanel {
         return ThemeManager.isDark() ? new Color(50, 50, 70) : new Color(230, 230, 245);
     }
 
+    /** Word-level span; must stay dark enough that light foreground text remains readable. */
     private static Color inlineColor() {
-        return ThemeManager.isDark() ? new Color(255, 210, 140) : new Color(255, 230, 180);
+        return ThemeManager.isDark() ? new Color(120, 78, 24) : new Color(255, 214, 120);
     }
 }
