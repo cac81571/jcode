@@ -433,7 +433,9 @@ public final class CodeEditorPane {
         if (name.endsWith(".json")) return SyntaxConstants.SYNTAX_STYLE_JSON;
         if (name.endsWith(".js")) return SyntaxConstants.SYNTAX_STYLE_JAVASCRIPT;
         if (name.endsWith(".ts")) return SyntaxConstants.SYNTAX_STYLE_TYPESCRIPT;
-        if (name.endsWith(".html") || name.endsWith(".htm")) return SyntaxConstants.SYNTAX_STYLE_HTML;
+        if (name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".xhtml")) {
+            return SyntaxConstants.SYNTAX_STYLE_HTML;
+        }
         if (name.endsWith(".css")) return SyntaxConstants.SYNTAX_STYLE_CSS;
         if (name.endsWith(".py")) return SyntaxConstants.SYNTAX_STYLE_PYTHON;
         if (name.endsWith(".md")) return SyntaxConstants.SYNTAX_STYLE_MARKDOWN;
