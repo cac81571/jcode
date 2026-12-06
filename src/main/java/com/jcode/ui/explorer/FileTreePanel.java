@@ -177,7 +177,7 @@ public final class FileTreePanel extends JPanel {
                 openFilterHistory,
                 SearchHistory.Kind.EXPLORER_OPEN_FILTER,
                 "Filter OpenFiles…",
-                "Filter by project, file name, or folder. Select from history",
+                "Filter by file name. Select from history",
                 "Clear OpenFiles filter history",
                 this::rebuildOpenEditorsTree);
         configureHistoryCombo(
@@ -939,8 +939,7 @@ public final class FileTreePanel extends JPanel {
         List<Path> other = new ArrayList<>();
         for (Path file : openEditorFiles) {
             Path project = bestProjectRoot(file, projectRoots);
-            String projectName = project == null ? "Other" : ProjectCatalog.nameOf(project);
-            if (!matchesOpenEditor(file, project, projectName, filter)) {
+            if (!matchesOpenEditor(file, filter)) {
                 continue;
             }
             if (project == null) {
@@ -1049,22 +1048,13 @@ public final class FileTreePanel extends JPanel {
         return null;
     }
 
-    private static boolean matchesOpenEditor(Path file, Path project, String projectName, String filterLower) {
+    /** OpenFiles filter matches the file name only (not project or folder path). */
+    private static boolean matchesOpenEditor(Path file, String filterLower) {
         if (filterLower == null || filterLower.isEmpty()) {
             return true;
         }
-        if (projectName != null && projectName.toLowerCase(Locale.ROOT).contains(filterLower)) {
-            return true;
-        }
         Path name = file.getFileName();
-        if (name != null && name.toString().toLowerCase(Locale.ROOT).contains(filterLower)) {
-            return true;
-        }
-        String folder = openFolderRelative(project, file).toLowerCase(Locale.ROOT);
-        if (!folder.isEmpty() && folder.contains(filterLower)) {
-            return true;
-        }
-        return file.toString().toLowerCase(Locale.ROOT).contains(filterLower);
+        return name != null && name.toString().toLowerCase(Locale.ROOT).contains(filterLower);
     }
 
     private static Path bestProjectRoot(Path file, List<Path> projectRoots) {
