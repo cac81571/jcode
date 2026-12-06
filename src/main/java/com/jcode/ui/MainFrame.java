@@ -165,7 +165,6 @@ public final class MainFrame extends JFrame {
         this.workspaceRoot = root;
         RecentItems.rememberFolder(root);
         fileTree.setRoot(root);
-        searchTabs.refreshProjectLabels();
         setTitle("jcode — " + root.getFileName());
         statusBar.setLeft(root.toString());
         refreshRecentMenu();
@@ -188,14 +187,14 @@ public final class MainFrame extends JFrame {
             return;
         }
         fileTree.refreshProjects(workspaceRoot);
-        searchTabs.refreshProjectLabels();
+        searchTabs.reloadProjectNames();
         refreshRecentMenu();
     }
 
     private void clearWorkspace() {
         workspaceRoot = null;
         fileTree.setRoot(null);
-        searchTabs.refreshProjectLabels();
+        searchTabs.reloadProjectNames();
         setTitle("jcode");
         statusBar.setLeft("Please open a folder");
         refreshRecentMenu();
@@ -455,7 +454,7 @@ public final class MainFrame extends JFrame {
         fileTree.setOnOpenProjectQuickOpen(this::openProjectQuickOpen);
         fileTree.setOnBrowseFolder(this::openFolder);
         fileTree.setOnForgetProject(this::forgetProject);
-        fileTree.setOnProjectNamesChanged(searchTabs::refreshProjectLabels);
+        fileTree.setOnProjectNamesChanged(searchTabs::reloadProjectNames);
         searchTabs.setActiveFileSupplier(() -> {
             CodeEditorPane editor = editors.getActiveEditor();
             if (editor == null || editor.isVirtual()) {
@@ -587,8 +586,8 @@ public final class MainFrame extends JFrame {
         if (folder == null || !Files.isDirectory(folder)) {
             return;
         }
-        openWorkspace(folder);
         activityBar.setSelectedComponent(searchTabs);
+        searchTabs.setSearchProject(folder);
         searchTabs.focusSearch();
     }
 
@@ -596,7 +595,6 @@ public final class MainFrame extends JFrame {
         if (folder == null || !Files.isDirectory(folder)) {
             return;
         }
-        openWorkspace(folder);
         showQuickOpen(folder);
     }
 

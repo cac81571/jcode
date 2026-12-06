@@ -20,7 +20,7 @@ import java.util.function.Supplier;
 
 /**
  * Several independent workspace searches inside the Search activity.
- * Each search keeps its own query, filters, and result list.
+ * Each search keeps its own query, filters, project, and result list.
  */
 public final class SearchTabs extends JPanel {
 
@@ -79,13 +79,21 @@ public final class SearchTabs extends JPanel {
         }
     }
 
-    /** Refreshes project-name labels after Project-tab renames. */
-    public void refreshProjectLabels() {
+    /** Reloads project-name lists after Project-tab renames; does not change selection. */
+    public void reloadProjectNames() {
         for (int i = 0; i < tabs.getTabCount(); i++) {
             Component component = tabs.getComponentAt(i);
             if (component instanceof SearchSidebar sidebar) {
-                sidebar.refreshProjectLabels();
+                sidebar.reloadProjectNames();
             }
+        }
+    }
+
+    /** Sets the selected search tab's project without affecting Files / Quick Open. */
+    public void setSearchProject(Path folder) {
+        SearchSidebar current = selected();
+        if (current != null) {
+            current.setSearchRoot(folder);
         }
     }
 

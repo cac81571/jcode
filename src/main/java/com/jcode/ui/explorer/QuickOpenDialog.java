@@ -46,7 +46,8 @@ import java.util.function.Consumer;
  */
 public final class QuickOpenDialog extends JDialog {
 
-    private final JLabel projectNameLabel = new JLabel(" ");
+    private final ProjectChooserCombo projectChooser =
+            new ProjectChooserCombo(SearchHistory.Kind.QUICK_OPEN_PROJECT);
     private final DefaultComboBoxModel<String> queryHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> folderHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> extensionHistory = new DefaultComboBoxModel<>();
@@ -95,7 +96,9 @@ public final class QuickOpenDialog extends JDialog {
                 "e.g. java, xml",
                 "File extensions. Comma-separated (no dots). Select from history",
                 "Clear extension history");
-        setProjectNameLabel(workspaceRoot);
+        projectChooser.reloadNames();
+        projectChooser.syncTo(workspaceRoot);
+        projectChooser.setOnSelect(this::switchProject);
         showLastValue(queryField, SearchHistory.Kind.QUICK_OPEN_FILENAME);
         showLastValue(folderField, SearchHistory.Kind.QUICK_OPEN_FOLDER);
         showLastValue(extensionField, SearchHistory.Kind.QUICK_OPEN_EXTENSION);
@@ -112,7 +115,7 @@ public final class QuickOpenDialog extends JDialog {
         JPanel folderRow = labeledField("Folder", folderField);
         JPanel extensionRow = labeledField("Extension", extensionField);
         JPanel filterRow = new JPanel(new BorderLayout(8, 0));
-        filterRow.add(projectNameLabel, BorderLayout.WEST);
+        filterRow.add(projectChooser, BorderLayout.WEST);
         filterRow.add(folderRow, BorderLayout.CENTER);
         filterRow.add(extensionRow, BorderLayout.EAST);
 
@@ -158,16 +161,18 @@ public final class QuickOpenDialog extends JDialog {
         });
     }
 
-    private void setProjectNameLabel(Path folder) {
-        String value = ProjectLabels.display(folder);
-        if (value.isBlank()) {
-            projectNameLabel.setText("No project selected");
-            projectNameLabel.setToolTipText(null);
-        } else {
-            projectNameLabel.setText(value);
-            projectNameLabel.setToolTipText(
-                    folder == null ? null : folder.toAbsolutePath().normalize().toString());
+    private void switchProject(Path folder) {
+        if (folder == null || !Files.isDirectory(folder)) {
+            return;
         }
+        Path abs = folder.toAbsolutePath().normalize();
+        if (workspaceRoot != null && workspaceRoot.equals(abs)) {
+            projectChooser.syncTo(workspaceRoot);
+            return;
+        }
+        workspaceRoot = abs;
+        projectChooser.syncTo(workspaceRoot);
+        indexFiles();
     }
 
     private void bindKeys() {
@@ -197,7 +202,8 @@ public final class QuickOpenDialog extends JDialog {
                 int idx = list.getSelectedIndex();
                 if (queryField.isPopupVisible()
                         || folderField.isPopupVisible()
-                        || extensionField.isPopupVisible()) {
+                        || extensionField.isPopupVisible()
+                        || projectChooser.isPopupVisible()) {
                     return;
                 }
                 switch (e.getKeyCode()) {

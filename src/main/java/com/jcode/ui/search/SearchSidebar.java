@@ -13,7 +13,7 @@ import com.jcode.service.WorkspaceSearch;
 import com.jcode.ui.ClipboardPaths;
 import com.jcode.ui.PathEllipsis;
 import com.jcode.ui.ThemeManager;
-import com.jcode.ui.explorer.ProjectLabels;
+import com.jcode.ui.explorer.ProjectChooserCombo;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
@@ -85,7 +85,8 @@ public final class SearchSidebar extends JPanel {
     private final DefaultComboBoxModel<String> excludeFileHistoryModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> excludeDirHistoryModel = new DefaultComboBoxModel<>();
     private final JComboBox<String> queryField = new JComboBox<>(historyModel);
-    private final JLabel projectNameLabel = new JLabel(" ");
+    private final ProjectChooserCombo projectChooser =
+            new ProjectChooserCombo(SearchHistory.Kind.SEARCH_PROJECT);
     private final JTextField replaceField = new JTextField();
     private final JComboBox<String> includeFileField = new JComboBox<>(includeFileHistoryModel);
     private final JComboBox<String> includeDirField = new JComboBox<>(includeDirHistoryModel);
@@ -115,7 +116,6 @@ public final class SearchSidebar extends JPanel {
     private final JButton tableViewBtn = new JButton("Table");
     private final JButton editorViewBtn = new JButton("Editor");
     private final JButton replaceAllBtn = new JButton("Replace All");
-    private final Supplier<Path> workspaceRoot;
     private Supplier<ActiveFile> activeFile = () -> null;
     private BiConsumer<Path, SearchMatch> onOpenMatch = (p, m) -> {
     };
@@ -125,6 +125,8 @@ public final class SearchSidebar extends JPanel {
     };
     private Consumer<ReplaceResult> onReplaced = r -> {
     };
+    /** Project used by this search tab only (not tied to Files / Quick Open). */
+    private Path searchRoot;
 
     /** Currently focused editor file (disk path + buffer text, including unsaved edits). */
     public record ActiveFile(Path path, String text) {
@@ -147,7 +149,8 @@ public final class SearchSidebar extends JPanel {
 
     public SearchSidebar(Supplier<Path> workspaceRoot) {
         super(new BorderLayout(0, 8));
-        this.workspaceRoot = workspaceRoot;
+        Path initial = workspaceRoot == null ? null : workspaceRoot.get();
+        this.searchRoot = initial == null ? null : initial.toAbsolutePath().normalize();
         setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
         matchCase.setToolTipText("Match Case");
@@ -160,7 +163,7 @@ public final class SearchSidebar extends JPanel {
         queryField.setEditable(true);
         queryField.setToolTipText("Search (pick from history / right-click to clear history)");
         setComboPlaceholder(queryField, "Search…");
-        configureProjectNameLabel();
+        configureProjectChooser();
         configureFilter(
                 includeFileField,
                 "Files to include (comma-separated globs; empty = all)",
@@ -195,7 +198,7 @@ public final class SearchSidebar extends JPanel {
         opts.add(regex);
 
         JPanel titleRow = new JPanel(new BorderLayout(8, 0));
-        titleRow.add(projectNameLabel, BorderLayout.WEST);
+        titleRow.add(projectChooser, BorderLayout.WEST);
         titleRow.add(opts, BorderLayout.EAST);
 
         replaceField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Replace");
@@ -322,8 +325,8 @@ public final class SearchSidebar extends JPanel {
 
         setupResultsTree();
         setupResultsTable();
-        refreshProjectLabels();
-        SwingUtilities.invokeLater(this::refreshProjectLabels);
+        reloadProjectNames();
+        SwingUtilities.invokeLater(this::reloadProjectNames);
 
         JPanel summaryStatus = new JPanel(new BorderLayout(8, 0));
         summaryStatus.add(summary, BorderLayout.CENTER);
@@ -544,28 +547,26 @@ public final class SearchSidebar extends JPanel {
         reloadComboHistory(queryField, historyModel, SearchHistory.Kind.QUERY);
     }
 
-    private void configureProjectNameLabel() {
-        projectNameLabel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
-        refreshProjectLabels();
+    private void configureProjectChooser() {
+        projectChooser.setOnSelect(this::setSearchRoot);
+        reloadProjectNames();
     }
 
-    /** Refreshes the project name after workspace open / Project-tab renames. */
-    public void refreshProjectLabels() {
-        Path current = workspaceRoot.get();
-        String value = ProjectLabels.display(current);
-        if (value.isBlank()) {
-            projectNameLabel.setText("No project selected");
-            projectNameLabel.setToolTipText("Open a project in the Project tab");
-        } else {
-            projectNameLabel.setText(value);
-            projectNameLabel.setToolTipText(
-                    current == null ? null : current.toAbsolutePath().normalize().toString());
-        }
+    /** Sets this search tab's project without changing Files / Quick Open. */
+    public void setSearchRoot(Path folder) {
+        searchRoot = folder == null ? null : folder.toAbsolutePath().normalize();
+        projectChooser.reloadNames();
+        projectChooser.syncTo(searchRoot);
+    }
+
+    /** Reloads project names after catalog changes; keeps this tab's selection. */
+    public void reloadProjectNames() {
+        projectChooser.reloadNames();
+        projectChooser.syncTo(searchRoot);
     }
 
     private Path resolveSearchRoot() {
-        Path fromWorkspace = workspaceRoot.get();
-        return fromWorkspace == null ? null : fromWorkspace.toAbsolutePath().normalize();
+        return searchRoot;
     }
 
     private void configureFilter(
@@ -694,7 +695,7 @@ public final class SearchSidebar extends JPanel {
         SearchHistory.remember(SearchHistory.Kind.EXCLUDE_DIR, excludeDirs);
         reloadHistoryModel();
         reloadFilterHistoryModels();
-        refreshProjectLabels();
+        reloadProjectNames();
         queryField.getEditor().setItem(query);
         includeFileField.getEditor().setItem(includeFiles);
         includeDirField.getEditor().setItem(includeDirs);

@@ -14,7 +14,6 @@ import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -75,7 +74,8 @@ public final class FileTreePanel extends JPanel {
     private static final int TAB_FILESET = 3;
 
     private final JTabbedPane tabs = new JTabbedPane();
-    private final JLabel projectNameLabel = new JLabel(" ");
+    private final ProjectChooserCombo fileProjectChooser =
+            new ProjectChooserCombo(SearchHistory.Kind.EXPLORER_FILE_PROJECT);
     private final DefaultComboBoxModel<String> projectFilterHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> fileFilterHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> openFilterHistory = new DefaultComboBoxModel<>();
@@ -142,7 +142,7 @@ public final class FileTreePanel extends JPanel {
         configureOpenEditorsTree();
         configureProjectTable();
         configureFileSetTable();
-        configureProjectNameLabel();
+        configureProjectChoosers();
         configureHistoryCombo(
                 projectFilterField,
                 projectFilterHistory,
@@ -204,7 +204,7 @@ public final class FileTreePanel extends JPanel {
 
         JPanel fileNorth = new JPanel(new BorderLayout(8, 0));
         fileNorth.setBorder(BorderFactory.createEmptyBorder(6, 6, 4, 6));
-        fileNorth.add(projectNameLabel, BorderLayout.WEST);
+        fileNorth.add(fileProjectChooser, BorderLayout.WEST);
         fileNorth.add(fileFilterField, BorderLayout.CENTER);
 
         JPanel fileTab = new JPanel(new BorderLayout());
@@ -274,21 +274,14 @@ public final class FileTreePanel extends JPanel {
         updateFileSetActionsEnabled();
     }
 
-    private void configureProjectNameLabel() {
-        projectNameLabel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
-        setProjectNameLabel(null);
+    private void configureProjectChoosers() {
+        fileProjectChooser.setOnSelect(path -> onSelectProject.accept(path));
+        syncProjectChoosers(null);
     }
 
-    private void setProjectNameLabel(Path folder) {
-        String value = ProjectLabels.display(folder);
-        if (value.isBlank()) {
-            projectNameLabel.setText("No project selected");
-            projectNameLabel.setToolTipText("Open a project from the Projects tab");
-        } else {
-            projectNameLabel.setText(value);
-            projectNameLabel.setToolTipText(
-                    folder == null ? null : folder.toAbsolutePath().normalize().toString());
-        }
+    private void syncProjectChoosers(Path folder) {
+        fileProjectChooser.reloadNames();
+        fileProjectChooser.syncTo(folder);
     }
 
     private void configureHistoryCombo(
@@ -1452,7 +1445,12 @@ public final class FileTreePanel extends JPanel {
         }
         refreshProjects(this.root);
         refresh();
-        tabs.setSelectedIndex(this.root == null ? TAB_PROJECTS : TAB_FILES);
+        // Opening from Projects jumps to Files; switching while already elsewhere stays put.
+        if (this.root == null) {
+            tabs.setSelectedIndex(TAB_PROJECTS);
+        } else if (tabs.getSelectedIndex() == TAB_PROJECTS) {
+            tabs.setSelectedIndex(TAB_FILES);
+        }
     }
 
     /**
@@ -1481,10 +1479,10 @@ public final class FileTreePanel extends JPanel {
 
         if (selected != null) {
             selectProjectPath(selected);
-            setProjectNameLabel(selected);
+            syncProjectChoosers(selected);
         } else {
             projectTable.clearSelection();
-            setProjectNameLabel(null);
+            syncProjectChoosers(null);
         }
         updateRemoveProjectEnabled();
         rebuildOpenEditorsTree();
