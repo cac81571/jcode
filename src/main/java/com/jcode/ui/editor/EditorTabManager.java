@@ -276,6 +276,9 @@ public final class EditorTabManager {
 
     public void applyThemeToAll() {
         openEditors.values().forEach(CodeEditorPane::applyEditorTheme);
+        if (diffViewer != null) {
+            diffViewer.applyTheme();
+        }
     }
 
     public void applyFontToAll() {

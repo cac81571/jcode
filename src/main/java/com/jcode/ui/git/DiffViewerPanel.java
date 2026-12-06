@@ -144,11 +144,18 @@ public final class DiffViewerPanel extends JPanel {
         add(body, BorderLayout.CENTER);
         showEmpty();
 
-        ThemeManager.addListener(() -> {
-            if (current != null) {
-                showDiff(current);
-            }
-        });
+        applyChrome();
+        ThemeManager.addListener(this::applyTheme);
+    }
+
+    /** Refresh editor chrome + diff paints when the UI theme changes. */
+    public void applyTheme() {
+        applyChrome();
+        if (current != null) {
+            showDiff(current);
+        } else {
+            showEmpty();
+        }
     }
 
     public void clear() {
@@ -165,6 +172,7 @@ public final class DiffViewerPanel extends JPanel {
             clear();
             return;
         }
+        applyChrome();
         saveOldBtn.setEnabled(true);
         saveNewBtn.setEnabled(true);
         String path = texts.path();
@@ -259,6 +267,7 @@ public final class DiffViewerPanel extends JPanel {
     }
 
     private void showEmpty() {
+        applyChrome();
         clearHighlights();
         leftArea.setText("");
         rightArea.setText("");
@@ -272,6 +281,42 @@ public final class DiffViewerPanel extends JPanel {
         }
         body.revalidate();
         body.repaint();
+    }
+
+    /** Background / foreground for the three text areas (RSyntax ignores FlatLaf). */
+    private void applyChrome() {
+        styleArea(leftArea);
+        styleArea(rightArea);
+        styleArea(unifiedArea);
+        styleScroll(leftScroll);
+        styleScroll(rightScroll);
+        styleScroll(unifiedScroll);
+    }
+
+    private static void styleArea(RSyntaxTextArea area) {
+        boolean dark = ThemeManager.isDark();
+        if (dark) {
+            area.setBackground(new Color(30, 30, 30));
+            area.setForeground(new Color(220, 220, 220));
+            area.setCaretColor(new Color(220, 220, 220));
+            area.setCurrentLineHighlightColor(new Color(40, 40, 40));
+            area.setSelectionColor(new Color(60, 90, 130));
+        } else {
+            area.setBackground(Color.WHITE);
+            area.setForeground(new Color(30, 30, 30));
+            area.setCaretColor(new Color(30, 30, 30));
+            area.setCurrentLineHighlightColor(new Color(245, 245, 245));
+            area.setSelectionColor(new Color(180, 210, 250));
+        }
+    }
+
+    private static void styleScroll(RTextScrollPane scroll) {
+        Color bg = ThemeManager.isDark() ? new Color(30, 30, 30) : Color.WHITE;
+        scroll.setBackground(bg);
+        scroll.getViewport().setBackground(bg);
+        if (scroll.getGutter() != null) {
+            scroll.getGutter().setBackground(bg);
+        }
     }
 
     private void renderSideBySide(DiffTexts texts) {
@@ -608,16 +653,7 @@ public final class DiffViewerPanel extends JPanel {
         area.setAntiAliasingEnabled(true);
         area.setFont(EditorFonts.mono());
         area.setTabSize(4);
-        boolean dark = ThemeManager.isDark();
-        if (dark) {
-            area.setBackground(new Color(30, 30, 30));
-            area.setForeground(new Color(220, 220, 220));
-            area.setCurrentLineHighlightColor(new Color(40, 40, 40));
-        } else {
-            area.setBackground(Color.WHITE);
-            area.setForeground(new Color(30, 30, 30));
-            area.setCurrentLineHighlightColor(new Color(245, 245, 245));
-        }
+        styleArea(area);
         return area;
     }
 
