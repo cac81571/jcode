@@ -170,7 +170,8 @@ public final class SearchSidebar extends JPanel {
         ((JSpinner.DefaultEditor) contextSpinner.getEditor()).getTextField().setColumns(2);
 
         queryField.setEditable(true);
-        queryField.setToolTipText("Search (pick from history / right-click to clear history)");
+        queryField.setToolTipText(
+                "Search (comma-separated terms = OR when Regex is off; pick from history / right-click to clear)");
         setComboPlaceholder(queryField, "Search…");
         configureProjectChooser();
         configureFilter(

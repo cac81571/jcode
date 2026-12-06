@@ -377,7 +377,7 @@ public final class SearchService {
             boolean regex
     ) {
         // Cheap reject for literal queries before line scanning / Matcher work
-        if (!regex && !wholeWord && !mayContainLiteral(text, query, matchCase)) {
+        if (!regex && !wholeWord && !mayContainAnyLiteral(text, query, matchCase)) {
             return List.of();
         }
 
@@ -406,6 +406,19 @@ public final class SearchService {
             lineNumber++;
         }
         return matches;
+    }
+
+    private static boolean mayContainAnyLiteral(String text, String query, boolean matchCase) {
+        List<String> terms = SearchQuery.orTerms(query, false);
+        if (terms.isEmpty()) {
+            return mayContainLiteral(text, query, matchCase);
+        }
+        for (String term : terms) {
+            if (mayContainLiteral(text, term, matchCase)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean mayContainLiteral(String text, String query, boolean matchCase) {
@@ -442,10 +455,7 @@ public final class SearchService {
     }
 
     private static Pattern compile(String query, boolean matchCase, boolean wholeWord, boolean regex) {
-        String patternText = regex ? query : Pattern.quote(query);
-        if (wholeWord) {
-            patternText = "\\b" + patternText + "\\b";
-        }
+        String patternText = SearchQuery.toJavaPattern(query, wholeWord, regex);
         int flags = matchCase ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
         return Pattern.compile(patternText, flags);
     }

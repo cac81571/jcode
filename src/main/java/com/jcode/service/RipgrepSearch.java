@@ -126,7 +126,7 @@ final class RipgrepSearch {
         if (handle.isCancelled()) {
             return Pass.stopped();
         }
-        Path patternFile = writePatternFile(request.query());
+        Path patternFile = writePatternFile(request.query(), request.regex());
         try {
             List<String> command = RipgrepCommand.build(executable, request, encoding, patternFile);
             ProcessBuilder builder = new ProcessBuilder(command);
@@ -205,11 +205,12 @@ final class RipgrepSearch {
     /**
      * Writes the search pattern to a temp file for {@code rg -f}.
      * Avoids Windows command-line quoting, which mangles embedded {@code "} in {@code -e}.
+     * Non-regex comma-separated terms become one literal per line (OR).
      */
-    private static Path writePatternFile(String query) throws IOException {
+    private static Path writePatternFile(String query, boolean regex) throws IOException {
         Path file = Files.createTempFile("jcode-rg-pattern-", ".txt");
         try {
-            Files.writeString(file, query, StandardCharsets.UTF_8);
+            Files.writeString(file, SearchQuery.toRipgrepPatternFile(query, regex), StandardCharsets.UTF_8);
             return file;
         } catch (IOException ex) {
             try {
