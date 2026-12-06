@@ -304,8 +304,10 @@ public final class CodeEditorPane {
 
     private void markJumpLine(int zeroBasedLine) {
         clearJumpHighlight();
-        boolean dark = ThemeManager.isDark();
-        Color color = dark ? new Color(214, 196, 150) : new Color(255, 248, 220);
+        // Warm wash that stays visible over both light and dark syntax themes.
+        Color color = ThemeManager.isDark()
+                ? new Color(160, 120, 40)
+                : new Color(255, 230, 120);
         try {
             jumpHighlight = textArea.addLineHighlight(zeroBasedLine, color);
         } catch (BadLocationException ignored) {
@@ -323,9 +325,22 @@ public final class CodeEditorPane {
 
     public void highlightRange(int line, int startColumn, int endColumn) {
         try {
-            int start = textArea.getLineStartOffset(Math.max(0, line - 1)) + Math.max(0, startColumn - 1);
-            int end = textArea.getLineStartOffset(Math.max(0, line - 1)) + Math.max(0, endColumn - 1);
+            int lineIndex = Math.max(0, line - 1);
+            int lineStart = textArea.getLineStartOffset(lineIndex);
+            int lineEnd = textArea.getLineEndOffset(lineIndex);
+            int start = lineStart + Math.max(0, startColumn - 1);
+            int end = lineStart + Math.max(0, endColumn - 1);
+            start = Math.min(Math.max(start, lineStart), lineEnd);
+            end = Math.min(Math.max(end, start), lineEnd);
+            markJumpLine(lineIndex);
             textArea.select(start, end);
+            java.awt.Rectangle row = textArea.modelToView(lineStart);
+            if (row != null) {
+                java.awt.Rectangle visible = textArea.getVisibleRect();
+                row.y = Math.max(0, row.y - visible.height / 3);
+                row.height = visible.height / 2;
+                textArea.scrollRectToVisible(row);
+            }
             textArea.requestFocusInWindow();
         } catch (Exception ignored) {
             goTo(line, startColumn);

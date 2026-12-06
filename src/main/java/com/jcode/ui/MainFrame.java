@@ -37,6 +37,7 @@ import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
 import javax.swing.WindowConstants;
@@ -493,8 +494,17 @@ public final class MainFrame extends JFrame {
         });
         searchTabs.setOnOpenMatch((source, path, match) -> {
             openFile(path);
-            CodeEditorPane editor = editors.getActiveEditor();
-            if (editor != null) {
+            // Defer so tree/table mouse handling does not steal focus back before highlight/scroll.
+            SwingUtilities.invokeLater(() -> {
+                CodeEditorPane editor = editors.getActiveEditor();
+                if (editor == null || editor.isVirtual()) {
+                    return;
+                }
+                Path opened = editor.getFile();
+                if (opened == null || path == null
+                        || !opened.toAbsolutePath().normalize().equals(path.toAbsolutePath().normalize())) {
+                    return;
+                }
                 editor.highlightAllMatches(
                         source.lastQuery(),
                         source.isMatchCase(),
@@ -502,7 +512,7 @@ public final class MainFrame extends JFrame {
                         source.isRegex()
                 );
                 editor.highlightRange(match.lineNumber(), match.startColumn(), match.endColumn());
-            }
+            });
         });
         searchTabs.setOnOpenInEditor(request -> {
             try {
@@ -656,19 +666,23 @@ public final class MainFrame extends JFrame {
             return;
         }
         openFile(row.file());
-        CodeEditorPane editor = editors.getActiveEditor();
-        if (editor == null || editor.isVirtual() || editor.getFile() == null
-                || !editor.getFile().toAbsolutePath().normalize().equals(row.file().toAbsolutePath().normalize())) {
-            return;
-        }
-        if (query != null && !query.isEmpty()) {
-            editor.highlightAllMatches(query, matchCase, wholeWord, regex);
-        }
-        if (row.match() != null) {
-            editor.highlightRange(row.match().lineNumber(), row.match().startColumn(), row.match().endColumn());
-        } else {
-            editor.goTo(row.lineNumber(), 1);
-        }
+        SwingUtilities.invokeLater(() -> {
+            CodeEditorPane active = editors.getActiveEditor();
+            if (active == null || active.isVirtual() || active.getFile() == null
+                    || !active.getFile().toAbsolutePath().normalize()
+                    .equals(row.file().toAbsolutePath().normalize())) {
+                return;
+            }
+            if (query != null && !query.isEmpty()) {
+                active.highlightAllMatches(query, matchCase, wholeWord, regex);
+            }
+            if (row.match() != null) {
+                active.highlightRange(
+                        row.match().lineNumber(), row.match().startColumn(), row.match().endColumn());
+            } else {
+                active.goTo(row.lineNumber(), 1);
+            }
+        });
     }
 
     private void openFile(Path path) {
