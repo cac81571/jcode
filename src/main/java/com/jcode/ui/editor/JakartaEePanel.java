@@ -6,6 +6,7 @@ import com.jcode.service.jakartaee.JakartaModel.Node;
 import com.jcode.service.jakartaee.JakartaTrace;
 import com.jcode.service.jakartaee.JakartaTrace.View;
 import com.jcode.ui.RowSelection;
+import com.jcode.ui.TableColumns;
 import com.jcode.ui.UiFonts;
 
 import javax.swing.BorderFactory;
@@ -16,8 +17,10 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
+import javax.swing.RowSorter;
 import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -289,6 +292,7 @@ public final class JakartaEePanel extends JPanel {
     private static final class LayerTable {
         private final Model model;
         private final JTable table;
+        private final TableRowSorter<Model> sorter;
         private Consumer<Node> onSelect = n -> {
         };
         private Consumer<Node> onActivate = n -> {
@@ -297,6 +301,7 @@ public final class JakartaEePanel extends JPanel {
         LayerTable(String c1, String c2, String c3) {
             this.model = new Model(c1, c2, c3);
             this.table = new JTable(model);
+            this.sorter = new TableRowSorter<>(model);
             table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             RowSelection.install(table);
             table.setRowHeight(20);
@@ -304,6 +309,10 @@ public final class JakartaEePanel extends JPanel {
             table.setShowGrid(false);
             table.setIntercellSpacing(new Dimension(0, 0));
             table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+            sorter.setSortsOnUpdates(true);
+            sorter.setSortKeys(List.of());
+            table.setRowSorter(sorter);
+            table.getTableHeader().setToolTipText("Click to sort");
             table.getSelectionModel().addListSelectionListener(e -> {
                 if (e.getValueIsAdjusting()) {
                     return;
@@ -331,8 +340,13 @@ public final class JakartaEePanel extends JPanel {
         }
 
         void setRows(List<Node> rows) {
+            List<? extends RowSorter.SortKey> keys = sorter.getSortKeys();
             model.rows = rows == null ? List.of() : List.copyOf(rows);
             model.fireTableDataChanged();
+            if (keys != null && !keys.isEmpty()) {
+                sorter.setSortKeys(keys);
+            }
+            TableColumns.pack(table);
         }
 
         void clearSelection() {
@@ -347,8 +361,12 @@ public final class JakartaEePanel extends JPanel {
             }
             for (int i = 0; i < model.rows.size(); i++) {
                 if (model.rows.get(i).id().equals(node.id())) {
-                    table.getSelectionModel().setSelectionInterval(i, i);
-                    table.scrollRectToVisible(table.getCellRect(i, 0, true));
+                    int view = table.convertRowIndexToView(i);
+                    if (view < 0) {
+                        return false;
+                    }
+                    table.getSelectionModel().setSelectionInterval(view, view);
+                    table.scrollRectToVisible(table.getCellRect(view, 0, true));
                     table.repaint();
                     return true;
                 }

@@ -4,6 +4,7 @@ import com.jcode.service.JavaOutlineParser;
 import com.jcode.service.JavaOutlineParser.Kind;
 import com.jcode.service.JavaOutlineParser.Symbol;
 import com.jcode.ui.RowSelection;
+import com.jcode.ui.TableColumns;
 import com.jcode.ui.UiFonts;
 
 import javax.swing.BorderFactory;
@@ -293,9 +294,7 @@ public final class JavaOutlinePanel extends JPanel {
             table.setShowGrid(false);
             table.setIntercellSpacing(new Dimension(0, 0));
             table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
-            table.getColumnModel().getColumn(0).setPreferredWidth(48);
-            table.getColumnModel().getColumn(0).setMaxWidth(64);
-            table.getColumnModel().getColumn(2).setPreferredWidth(100);
+            table.getColumnModel().getColumn(0).setMaxWidth(72);
             DefaultTableCellRenderer center = new DefaultTableCellRenderer();
             center.setHorizontalAlignment(SwingConstants.RIGHT);
             table.getColumnModel().getColumn(0).setCellRenderer(center);
@@ -349,6 +348,7 @@ public final class JavaOutlinePanel extends JPanel {
             if (keys != null && !keys.isEmpty()) {
                 sorter.setSortKeys(keys);
             }
+            TableColumns.pack(table);
             table.clearSelection();
         }
 
