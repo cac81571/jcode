@@ -2,6 +2,7 @@ package com.jcode.ui.editor;
 
 import com.jcode.service.SearchService;
 import com.jcode.ui.EditorFonts;
+import com.jcode.ui.EditorSyntaxThemes;
 import com.jcode.ui.RowSelection;
 import com.jcode.ui.ThemeManager;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
@@ -341,10 +342,7 @@ public final class CodeEditorPane {
     }
 
     public void applyEditorTheme() {
-        boolean dark = ThemeManager.isDark();
-        String resource = dark
-                ? "/org/fife/ui/rsyntaxtextarea/themes/dark.xml"
-                : "/org/fife/ui/rsyntaxtextarea/themes/default.xml";
+        String resource = EditorSyntaxThemes.resolvedResource();
         try (InputStream in = CodeEditorPane.class.getResourceAsStream(resource)) {
             if (in != null) {
                 Theme.load(in).apply(textArea);
@@ -355,8 +353,12 @@ public final class CodeEditorPane {
         applyEditorFont();
         textArea.setHighlightCurrentLine(true);
         textArea.setFadeCurrentLineHighlight(false);
-        textArea.setBackground(dark ? new Color(30, 30, 30) : Color.WHITE);
-        textArea.setCurrentLineHighlightColor(dark ? new Color(32, 104, 136) : RowSelection.BACKGROUND);
+        // Only nudge colors when following the UI theme; explicit themes keep their XML colors.
+        if (EditorSyntaxThemes.isAuto()) {
+            boolean dark = ThemeManager.isDark();
+            textArea.setBackground(dark ? new Color(30, 30, 30) : Color.WHITE);
+            textArea.setCurrentLineHighlightColor(dark ? new Color(32, 104, 136) : RowSelection.BACKGROUND);
+        }
     }
 
     public void applyEditorFont() {

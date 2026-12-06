@@ -398,7 +398,7 @@ public final class MainFrame extends JFrame {
         bindEditorZoomKeys();
         view.addSeparator();
 
-        JMenu theme = new JMenu("Theme");
+        JMenu theme = new JMenu("UI Theme");
         JRadioButtonMenuItem darkItem = new JRadioButtonMenuItem("Dark", ThemeManager.isDark());
         JRadioButtonMenuItem lightItem = new JRadioButtonMenuItem("Light", !ThemeManager.isDark());
         ButtonGroup themeGroup = new ButtonGroup();
@@ -416,11 +416,29 @@ public final class MainFrame extends JFrame {
         }));
         view.add(theme);
 
+        JMenu syntaxTheme = new JMenu("Syntax Theme");
+        ButtonGroup syntaxGroup = new ButtonGroup();
+        for (EditorSyntaxThemes.Id id : EditorSyntaxThemes.Id.values()) {
+            JRadioButtonMenuItem syntaxItem = new JRadioButtonMenuItem(
+                    id.label(), id == EditorSyntaxThemes.current());
+            syntaxGroup.add(syntaxItem);
+            syntaxItem.addActionListener(e -> EditorSyntaxThemes.set(id));
+            syntaxTheme.add(syntaxItem);
+            if (id == EditorSyntaxThemes.Id.AUTO) {
+                syntaxTheme.addSeparator();
+            }
+        }
+        view.add(syntaxTheme);
+
         ThemeManager.addListener(() -> {
             darkItem.setSelected(ThemeManager.isDark());
             lightItem.setSelected(!ThemeManager.isDark());
             editors.applyThemeToAll();
-            statusBar.setLeft(ThemeManager.isDark() ? "Theme: Dark" : "Theme: Light");
+            statusBar.setLeft(ThemeManager.isDark() ? "UI Theme: Dark" : "UI Theme: Light");
+        });
+        EditorSyntaxThemes.addListener(() -> {
+            editors.applyThemeToAll();
+            statusBar.setLeft("Syntax Theme: " + EditorSyntaxThemes.current().label());
         });
         EditorFonts.addListener(() -> {
             editors.applyFontToAll();
