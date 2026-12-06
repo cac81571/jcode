@@ -278,6 +278,10 @@ public final class EditorTabManager {
         openEditors.values().forEach(CodeEditorPane::applyEditorTheme);
     }
 
+    public void applyFontToAll() {
+        openEditors.values().forEach(CodeEditorPane::applyEditorFont);
+    }
+
     /** Reload open editors whose files were changed on disk (e.g. after replace-all). */
     public void reloadFromDisk(Iterable<Path> files) {
         for (Path file : files) {

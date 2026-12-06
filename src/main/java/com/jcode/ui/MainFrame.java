@@ -24,9 +24,11 @@ import com.jcode.ui.search.SearchTabs;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
+import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JMenu;
+import javax.swing.JRootPane;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
@@ -390,6 +392,11 @@ public final class MainFrame extends JFrame {
         }));
         view.add(item("Refresh Explorer", KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> fileTree.refresh()));
         view.addSeparator();
+        view.add(item("Zoom In", KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, InputEvent.CTRL_DOWN_MASK), e -> zoomEditor(+1)));
+        view.add(item("Zoom Out", KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK), e -> zoomEditor(-1)));
+        view.add(item("Reset Zoom", KeyStroke.getKeyStroke(KeyEvent.VK_0, InputEvent.CTRL_DOWN_MASK), e -> zoomEditor(0)));
+        bindEditorZoomKeys();
+        view.addSeparator();
 
         JMenu theme = new JMenu("Theme");
         JRadioButtonMenuItem darkItem = new JRadioButtonMenuItem("Dark", ThemeManager.isDark());
@@ -414,6 +421,10 @@ public final class MainFrame extends JFrame {
             lightItem.setSelected(!ThemeManager.isDark());
             editors.applyThemeToAll();
             statusBar.setLeft(ThemeManager.isDark() ? "Theme: Dark" : "Theme: Light");
+        });
+        EditorFonts.addListener(() -> {
+            editors.applyFontToAll();
+            statusBar.setLeft("Editor font: " + Math.round(EditorFonts.size()) + "pt");
         });
 
         JMenu git = new JMenu("Git");
@@ -1047,6 +1058,47 @@ public final class MainFrame extends JFrame {
             parentText = "…" + parentText.substring(parentText.length() - 47);
         }
         return folder ? name + "  —  " + parentText : name + "  —  " + parentText;
+    }
+
+    private void zoomEditor(int delta) {
+        if (delta > 0) {
+            EditorFonts.increase();
+        } else if (delta < 0) {
+            EditorFonts.decrease();
+        } else {
+            EditorFonts.reset();
+        }
+    }
+
+    private void bindEditorZoomKeys() {
+        JRootPane root = getRootPane();
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_ADD, InputEvent.CTRL_DOWN_MASK), "editorZoomIn");
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK),
+                "editorZoomIn");
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.CTRL_DOWN_MASK), "editorZoomOut");
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_NUMPAD0, InputEvent.CTRL_DOWN_MASK), "editorZoomReset");
+        root.getActionMap().put("editorZoomIn", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                zoomEditor(+1);
+            }
+        });
+        root.getActionMap().put("editorZoomOut", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                zoomEditor(-1);
+            }
+        });
+        root.getActionMap().put("editorZoomReset", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                zoomEditor(0);
+            }
+        });
     }
 
     private void save() {

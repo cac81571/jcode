@@ -3,9 +3,9 @@ package com.jcode.ui.git;
 import com.github.difflib.text.DiffRow;
 import com.github.difflib.text.DiffRowGenerator;
 import com.jcode.model.DiffTexts;
-import com.jcode.ui.ThemeManager;
-import com.jcode.ui.UiFonts;
+import com.jcode.ui.EditorFonts;
 import com.jcode.ui.PathEllipsis;
+import com.jcode.ui.ThemeManager;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 import org.fife.ui.rtextarea.RTextScrollPane;
@@ -603,7 +603,7 @@ public final class DiffViewerPanel extends JPanel {
         area.setSyntaxEditingStyle(SyntaxConstants.SYNTAX_STYLE_NONE);
         area.setCodeFoldingEnabled(false);
         area.setAntiAliasingEnabled(true);
-        area.setFont(UiFonts.mono(13f));
+        area.setFont(EditorFonts.mono());
         area.setTabSize(4);
         boolean dark = ThemeManager.isDark();
         if (dark) {

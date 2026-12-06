@@ -66,6 +66,9 @@ Match case, regex, whole word, and Include / Exclude behave as before. Regex is 
 | Search in Files | Ctrl+Shift+F |
 | Source Control | Ctrl+Shift+G |
 | Explorer | Ctrl+Shift+E |
+| Zoom In | Ctrl+= / Ctrl+Scroll up |
+| Zoom Out | Ctrl+- / Ctrl+Scroll down |
+| Reset Zoom | Ctrl+0 |
 
 ## Layout
 

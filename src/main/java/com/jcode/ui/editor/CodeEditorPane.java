@@ -1,9 +1,9 @@
 package com.jcode.ui.editor;
 
 import com.jcode.service.SearchService;
+import com.jcode.ui.EditorFonts;
 import com.jcode.ui.RowSelection;
 import com.jcode.ui.ThemeManager;
-import com.jcode.ui.UiFonts;
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea;
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 import org.fife.ui.rsyntaxtextarea.Theme;
@@ -17,6 +17,8 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
 import javax.swing.text.Highlighter;
 import java.awt.Color;
+import java.awt.event.InputEvent;
+import java.awt.event.MouseWheelListener;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -64,7 +66,7 @@ public final class CodeEditorPane {
         textArea.setAntiAliasingEnabled(true);
         textArea.setTabSize(4);
         textArea.setTabsEmulated(true);
-        textArea.setFont(UiFonts.mono(14f));
+        textArea.setFont(EditorFonts.mono());
         // Virtual docs stay editable so results can be selected / copied freely
         textArea.setEditable(true);
         applyEditorTheme();
@@ -103,6 +105,7 @@ public final class CodeEditorPane {
         this.scrollPane = new RTextScrollPane(textArea);
         scrollPane.setLineNumbersEnabled(true);
         scrollPane.setFoldIndicatorEnabled(!virtual);
+        installFontZoomWheel();
     }
 
     public void setOnTextChanged(Runnable onTextChanged) {
@@ -349,11 +352,31 @@ public final class CodeEditorPane {
         } catch (IOException ignored) {
             // keep default
         }
-        textArea.setFont(UiFonts.mono(14f));
+        applyEditorFont();
         textArea.setHighlightCurrentLine(true);
         textArea.setFadeCurrentLineHighlight(false);
         textArea.setBackground(dark ? new Color(30, 30, 30) : Color.WHITE);
         textArea.setCurrentLineHighlightColor(dark ? new Color(32, 104, 136) : RowSelection.BACKGROUND);
+    }
+
+    public void applyEditorFont() {
+        textArea.setFont(EditorFonts.mono());
+    }
+
+    private void installFontZoomWheel() {
+        MouseWheelListener zoom = e -> {
+            if ((e.getModifiersEx() & InputEvent.CTRL_DOWN_MASK) == 0) {
+                return;
+            }
+            if (e.getWheelRotation() < 0) {
+                EditorFonts.increase();
+            } else if (e.getWheelRotation() > 0) {
+                EditorFonts.decrease();
+            }
+            e.consume();
+        };
+        textArea.addMouseWheelListener(zoom);
+        scrollPane.addMouseWheelListener(zoom);
     }
 
     /** Swing only breaks lines on LF. A leftover CR is invisible here and becomes an extra line in external editors. */
