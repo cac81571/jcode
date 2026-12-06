@@ -12,6 +12,7 @@ import com.jcode.service.jakartaee.JakartaModel;
 import com.jcode.service.jakartaee.JakartaProjectIndex;
 import com.jcode.ui.editor.CodeEditorPane;
 import com.jcode.ui.editor.EditorTabManager;
+import com.jcode.ui.editor.FileFilterPanel;
 import com.jcode.ui.editor.JakartaEePanel;
 import com.jcode.ui.editor.JavaOutlinePanel;
 import com.jcode.ui.explorer.FileHistoryPanel;
@@ -55,6 +56,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.IntConsumer;
 
 public final class MainFrame extends JFrame {
 
@@ -63,13 +65,14 @@ public final class MainFrame extends JFrame {
     private final SearchTabs searchTabs = new SearchTabs(fileTree::getRoot);
     private final GitPanel gitPanel = new GitPanel();
     private final FileHistoryPanel fileHistoryPanel = new FileHistoryPanel();
+    private final FileFilterPanel fileFilterPanel = new FileFilterPanel();
     private final JavaOutlinePanel javaOutlinePanel = new JavaOutlinePanel();
     private final JakartaEePanel jakartaEePanel = new JakartaEePanel();
     private final JTabbedPane rightSideTabs = new JTabbedPane(JTabbedPane.TOP);
     private final FindReplaceBar findReplaceBar = new FindReplaceBar(editors::getActiveEditor);
     private final StatusBar statusBar = new StatusBar();
     private final JTabbedPane activityBar = new JTabbedPane(JTabbedPane.TOP);
-    private final Timer outlineTimer = new Timer(300, e -> refreshOutline());
+    private final Timer outlineTimer = new Timer(300, e -> refreshOutlineAndFileFilter());
     /** Drops a disk preview that finishes after a newer file was selected. */
     private int outlineGeneration;
     private int jakartaGeneration;
@@ -228,12 +231,14 @@ public final class MainFrame extends JFrame {
 
         fileHistoryPanel.setOnShowDiff(texts -> editors.showGitDiff(texts, false));
         fileHistoryPanel.setOnClose(this::hideFileHistoryPanel);
-        javaOutlinePanel.setOnJump(line -> {
+        IntConsumer jumpInActiveEditor = line -> {
             CodeEditorPane editor = editors.getActiveEditor();
             if (editor != null && !editor.isVirtual()) {
                 editor.goTo(line, 1);
             }
-        });
+        };
+        fileFilterPanel.setOnJump(jumpInActiveEditor);
+        javaOutlinePanel.setOnJump(jumpInActiveEditor);
         jakartaEePanel.setOnJump(target -> {
             if (target == null || target.file() == null) {
                 return;
@@ -247,6 +252,7 @@ public final class MainFrame extends JFrame {
             });
         });
         jakartaEePanel.setOnAnalyze(this::analyzeJakartaEe);
+        rightSideTabs.addTab("FileFilter", fileFilterPanel);
         rightSideTabs.addTab("Java", javaOutlinePanel);
         rightSideTabs.addTab("JakartaEE", jakartaEePanel);
         outlineTimer.setRepeats(false);
@@ -622,7 +628,7 @@ public final class MainFrame extends JFrame {
                 fileTree.reveal(file);
             }
             persistOpenEditors();
-            refreshOutline();
+            refreshOutlineAndFileFilter();
         });
         editors.setOnTextChanged(editor -> outlineTimer.restart());
     }
@@ -898,6 +904,11 @@ public final class MainFrame extends JFrame {
         applyRightPane();
     }
 
+    private void refreshOutlineAndFileFilter() {
+        refreshOutline();
+        refreshFileFilter();
+    }
+
     private void refreshOutline() {
         outlineGeneration++;
         CodeEditorPane editor = editors.getActiveEditor();
@@ -908,24 +919,39 @@ public final class MainFrame extends JFrame {
         showOutlineFor(editor.getFile(), editor.getText());
     }
 
-    /** Shows the outline as soon as a file is clicked, before the editor tab opens. */
+    private void refreshFileFilter() {
+        CodeEditorPane editor = editors.getActiveEditor();
+        if (editor == null || editor.isVirtual()) {
+            fileFilterPanel.showMessage("Open a file");
+            return;
+        }
+        showFileFilterFor(editor.getFile(), editor.getText());
+    }
+
+    /** Shows the outline / FileFilter as soon as a file is clicked, before the editor tab opens. */
     private void previewOutline(Path path) {
         if (path == null) {
             return;
         }
         String name = path.getFileName() == null ? "" : path.getFileName().toString();
         String lower = name.toLowerCase(java.util.Locale.ROOT);
+        CodeEditorPane open = editors.findOpen(path);
         if (!lower.endsWith(".java")) {
             outlineGeneration++;
             javaOutlinePanel.showMessage(lower.endsWith(".xhtml") || lower.endsWith(".xml")
                     ? "Outline is for Java files"
                     : "Not a Java file");
+            if (open != null) {
+                showFileFilterFor(path, open.getText());
+            } else {
+                previewFileFilterFromDisk(path);
+            }
             return;
         }
-        CodeEditorPane open = editors.findOpen(path);
         if (open != null) {
             outlineGeneration++;
             showOutlineFor(path, open.getText());
+            showFileFilterFor(path, open.getText());
             return;
         }
         final int generation = ++outlineGeneration;
@@ -946,9 +972,39 @@ public final class MainFrame extends JFrame {
                     return;
                 }
                 try {
-                    showOutlineFor(path, get());
+                    String text = get();
+                    showOutlineFor(path, text);
+                    showFileFilterFor(path, text);
                 } catch (Exception ignored) {
                     javaOutlinePanel.showMessage("Unable to show outline");
+                    fileFilterPanel.showMessage("Unable to show filter");
+                }
+            }
+        }.execute();
+    }
+
+    private void previewFileFilterFromDisk(Path path) {
+        final int generation = ++outlineGeneration;
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() {
+                try {
+                    String text = SearchService.readText(path);
+                    return text == null ? "" : text;
+                } catch (IOException ex) {
+                    return "";
+                }
+            }
+
+            @Override
+            protected void done() {
+                if (generation != outlineGeneration) {
+                    return;
+                }
+                try {
+                    showFileFilterFor(path, get());
+                } catch (Exception ignored) {
+                    fileFilterPanel.showMessage("Unable to show filter");
                 }
             }
         }.execute();
@@ -957,6 +1013,11 @@ public final class MainFrame extends JFrame {
     private void showOutlineFor(Path path, String source) {
         String name = path.getFileName() == null ? "" : path.getFileName().toString();
         javaOutlinePanel.showSource(name, source == null ? "" : source);
+    }
+
+    private void showFileFilterFor(Path path, String source) {
+        String name = path.getFileName() == null ? "" : path.getFileName().toString();
+        fileFilterPanel.showSource(name, source == null ? "" : source);
     }
 
     private void analyzeJakartaEe() {
