@@ -65,7 +65,7 @@ public final class QuickOpenDialog extends JDialog {
     private int indexSeq;
 
     public QuickOpenDialog(Frame owner, Path initialProject, Consumer<Path> onOpen) {
-        super(owner, "Open File", true);
+        super(owner, "Quick Open File", true);
         this.workspaceRoot = initialProject == null ? null : initialProject.toAbsolutePath().normalize();
         this.onOpen = onOpen;
 

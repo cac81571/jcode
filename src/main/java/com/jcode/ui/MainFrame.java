@@ -662,7 +662,7 @@ public final class MainFrame extends JFrame {
     private void showQuickOpen(Path project) {
         if (project == null || !Files.isDirectory(project)) {
             JOptionPane.showMessageDialog(this, "Please open a folder first.",
-                    "Open File", JOptionPane.INFORMATION_MESSAGE);
+                    "Quick Open File", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         activityBar.setSelectedComponent(fileTree);
