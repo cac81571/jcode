@@ -18,6 +18,7 @@ import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableColumnModel;
@@ -47,9 +48,6 @@ import java.util.List;
  */
 public final class SearchResultsTablePanel extends JPanel {
 
-    private static final Color TABLE_BACKGROUND = Color.WHITE;
-    private static final Color TABLE_FOREGROUND = new Color(30, 30, 30);
-
     /** Opens the file for a double-clicked row. */
     @FunctionalInterface
     public interface RowOpener {
@@ -59,6 +57,7 @@ public final class SearchResultsTablePanel extends JPanel {
     private final ResultsModel model = new ResultsModel();
     private final JTable table = new JTable(model);
     private final JScrollPane scroll = new JScrollPane(table);
+    private final JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
     private RowOpener onOpenRow = (row, query, matchCase, wholeWord, regex) -> {
     };
     private String query = "";
@@ -102,10 +101,11 @@ public final class SearchResultsTablePanel extends JPanel {
             return line == null ? null : line.file();
         });
         installCopyKeys();
-        applyWhiteBackground();
+        applyTheme();
         ThemeManager.addListener(() -> {
             installCopyKeys();
-            applyWhiteBackground();
+            applyTheme();
+            table.repaint();
         });
         table.addMouseListener(new MouseAdapter() {
             @Override
@@ -131,20 +131,61 @@ public final class SearchResultsTablePanel extends JPanel {
         table.setToolTipText("Double-click to open file. Ctrl+A select all, Ctrl+C copy selected rows as TSV");
         copy.setFocusable(false);
         copy.addActionListener(e -> copyForExcel());
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        bar.add(copy);
+        toolbar.setOpaque(true);
+        toolbar.add(copy);
 
-        add(bar, BorderLayout.NORTH);
+        add(toolbar, BorderLayout.NORTH);
         add(scroll, BorderLayout.CENTER);
     }
 
-    private void applyWhiteBackground() {
-        table.setBackground(TABLE_BACKGROUND);
-        table.setForeground(TABLE_FOREGROUND);
-        table.getTableHeader().setBackground(TABLE_BACKGROUND);
-        table.getTableHeader().setForeground(TABLE_FOREGROUND);
-        scroll.setBackground(TABLE_BACKGROUND);
-        scroll.getViewport().setBackground(TABLE_BACKGROUND);
+    private void applyTheme() {
+        // Use FlatLaf Table.* colors so this matches the Search-tab results table.
+        Color background = uiColor("Table.background",
+                ThemeManager.isDark() ? new Color(60, 63, 65) : Color.WHITE);
+        Color foreground = uiColor("Table.foreground",
+                ThemeManager.isDark() ? new Color(187, 187, 187) : new Color(30, 30, 30));
+        Color selectionBackground = uiColor("Table.selectionBackground",
+                ThemeManager.isDark() ? new Color(46, 70, 110) : new Color(0xB3, 0xE5, 0xFC));
+        Color selectionForeground = uiColor("Table.selectionForeground",
+                ThemeManager.isDark() ? Color.WHITE : new Color(0x10, 0x2A, 0x3A));
+        Color headerBackground = uiColor("TableHeader.background", background);
+        Color headerForeground = uiColor("TableHeader.foreground", foreground);
+        Color grid = uiColor("Table.gridColor",
+                ThemeManager.isDark() ? new Color(80, 80, 80) : new Color(220, 220, 220));
+        table.setBackground(background);
+        table.setForeground(foreground);
+        table.setSelectionBackground(selectionBackground);
+        table.setSelectionForeground(selectionForeground);
+        table.setGridColor(grid);
+        table.getTableHeader().setBackground(headerBackground);
+        table.getTableHeader().setForeground(headerForeground);
+        scroll.setBackground(background);
+        scroll.getViewport().setBackground(background);
+        setBackground(background);
+        toolbar.setBackground(background);
+    }
+
+    private static Color tableBackground() {
+        return uiColor("Table.background",
+                ThemeManager.isDark() ? new Color(60, 63, 65) : Color.WHITE);
+    }
+
+    private static Color tableForeground() {
+        return uiColor("Table.foreground",
+                ThemeManager.isDark() ? new Color(187, 187, 187) : new Color(30, 30, 30));
+    }
+
+    private static Color markBackground() {
+        return ThemeManager.isDark() ? new Color(255, 196, 90) : new Color(255, 210, 120);
+    }
+
+    private static Color markForeground() {
+        return new Color(40, 28, 8);
+    }
+
+    private static Color uiColor(String key, Color fallback) {
+        Color color = UIManager.getColor(key);
+        return color != null ? color : fallback;
     }
 
     private void installCopyKeys() {
@@ -286,9 +327,6 @@ public final class SearchResultsTablePanel extends JPanel {
      * Paints the matched substring in the text column. Other columns stay plain.
      */
     private static final class LineRenderer extends DefaultTableCellRenderer {
-        private static final Color MARK = new Color(255, 210, 120);
-        private static final Color MARK_TEXT = new Color(40, 28, 8);
-
         private final ResultsModel model;
         private final boolean paintHits;
         private String plain = "";
@@ -316,8 +354,8 @@ public final class SearchResultsTablePanel extends JPanel {
                     ? SwingConstants.CENTER
                     : SwingConstants.LEFT);
             if (!isSelected) {
-                setBackground(TABLE_BACKGROUND);
-                setForeground(TABLE_FOREGROUND);
+                setBackground(tableBackground());
+                setForeground(tableForeground());
             }
             if (paintHits) {
                 plain = line == null || line.text() == null ? "" : line.text();
@@ -350,7 +388,7 @@ public final class SearchResultsTablePanel extends JPanel {
                     int start = Math.max(cursor, Math.min(span[0], plain.length()));
                     int end = Math.max(start, Math.min(span[1], plain.length()));
                     x = drawSegment(g2, metrics, plain.substring(cursor, start), x, y, textColor, false);
-                    x = drawSegment(g2, metrics, plain.substring(start, end), x, y, MARK_TEXT, true);
+                    x = drawSegment(g2, metrics, plain.substring(start, end), x, y, markForeground(), true);
                     cursor = end;
                 }
                 drawSegment(g2, metrics, plain.substring(cursor), x, y, textColor, false);
@@ -377,7 +415,7 @@ public final class SearchResultsTablePanel extends JPanel {
             }
             int width = metrics.stringWidth(text);
             if (mark) {
-                g.setColor(ThemeManager.isDark() ? new Color(255, 196, 90) : MARK);
+                g.setColor(markBackground());
                 g.fillRect(x, y - metrics.getAscent(), width, metrics.getHeight());
             }
             g.setColor(color);
