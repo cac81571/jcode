@@ -168,9 +168,9 @@ public final class CodeEditorPane {
 
         String text = textArea.getText();
         Highlighter highlighter = textArea.getHighlighter();
-        boolean dark = ThemeManager.isDark();
-        Color lineColor = dark ? new Color(36, 58, 88) : new Color(210, 230, 255);
-        SmartHighlightPainter matchPainter = new SmartHighlightPainter(matchHighlightColor(dark));
+        boolean darkEditor = editorLooksDark();
+        Color lineColor = darkEditor ? new Color(36, 58, 88) : new Color(210, 230, 255);
+        SmartHighlightPainter matchPainter = new SmartHighlightPainter(matchHighlightColor(darkEditor));
         matchPainter.setPaintBorder(true);
 
         Pattern hitLine = Pattern.compile("(?m)^[ \\t]*\\d+:.*$");
@@ -217,8 +217,7 @@ public final class CodeEditorPane {
         Pattern pattern = compileQuery(query, matchCase, wholeWord, regex);
         String text = textArea.getText();
         Highlighter highlighter = textArea.getHighlighter();
-        boolean dark = ThemeManager.isDark();
-        SmartHighlightPainter painter = new SmartHighlightPainter(matchHighlightColor(dark));
+        SmartHighlightPainter painter = new SmartHighlightPainter(matchHighlightColor(editorLooksDark()));
         painter.setPaintBorder(true);
         int count = 0;
         // Line-by-line + length cap: CASE_INSENSITIVE + ".+" on 100k+ lines can take minutes.
@@ -329,9 +328,9 @@ public final class CodeEditorPane {
 
     private void markJumpLine(int zeroBasedLine) {
         clearJumpHighlight();
-        // Warm wash that stays visible over both light and dark syntax themes.
-        Color color = ThemeManager.isDark()
-                ? new Color(160, 120, 40)
+        // Follow the editor chrome (syntax theme), not FlatLaf — dark editors need a dark wash.
+        Color color = editorLooksDark()
+                ? new Color(95, 72, 22)
                 : new Color(255, 230, 120);
         try {
             jumpHighlight = textArea.addLineHighlight(zeroBasedLine, color);
@@ -376,9 +375,21 @@ public final class CodeEditorPane {
         dirty = !textArea.getText().equals(lastSavedText);
     }
 
-    /** Soft amber so matches stay visible without overpowering the text. */
-    private static Color matchHighlightColor(boolean dark) {
-        return dark ? new Color(255, 210, 140) : new Color(255, 230, 180);
+    /**
+     * Match wash must stay darker than light syntax text (and lighter than dark text).
+     * Prefer the editor's actual background over FlatLaf, since Syntax Theme can diverge.
+     */
+    private static Color matchHighlightColor(boolean darkEditor) {
+        return darkEditor ? new Color(120, 78, 24) : new Color(255, 214, 120);
+    }
+
+    private boolean editorLooksDark() {
+        Color bg = textArea.getBackground();
+        if (bg == null) {
+            return ThemeManager.isDark();
+        }
+        int luminance = (bg.getRed() * 299 + bg.getGreen() * 587 + bg.getBlue() * 114) / 1000;
+        return luminance < 140;
     }
 
     public void applyEditorTheme() {

@@ -176,11 +176,11 @@ public final class SearchResultsTablePanel extends JPanel {
     }
 
     private static Color markBackground() {
-        return ThemeManager.isDark() ? new Color(255, 196, 90) : new Color(255, 210, 120);
+        return ThemeManager.isDark() ? new Color(120, 78, 24) : new Color(255, 210, 120);
     }
 
     private static Color markForeground() {
-        return new Color(40, 28, 8);
+        return ThemeManager.isDark() ? new Color(255, 245, 220) : new Color(40, 28, 8);
     }
 
     private static Color uiColor(String key, Color fallback) {

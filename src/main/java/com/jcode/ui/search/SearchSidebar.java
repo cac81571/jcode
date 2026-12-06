@@ -1629,14 +1629,15 @@ public final class SearchSidebar extends JPanel {
 
     private static Color hitBackground(boolean selected) {
         if (ThemeManager.isDark()) {
-            return selected ? new Color(180, 120, 20) : new Color(140, 100, 20);
+            // Dark amber — readable under light tree/editor foreground.
+            return selected ? new Color(150, 95, 20) : new Color(110, 72, 16);
         }
         return selected ? new Color(255, 200, 80) : new Color(255, 220, 120);
     }
 
     private static Color hitForeground(boolean selected) {
         if (ThemeManager.isDark()) {
-            return selected ? Color.WHITE : new Color(255, 235, 180);
+            return new Color(255, 245, 220);
         }
         return new Color(40, 30, 0);
     }
