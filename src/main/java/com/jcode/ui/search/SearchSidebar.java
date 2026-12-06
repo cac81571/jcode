@@ -95,7 +95,8 @@ public final class SearchSidebar extends JPanel {
     private final JCheckBox matchCase = new JCheckBox("Match Case");
     private final JCheckBox wholeWord = new JCheckBox("Whole Word");
     private final JCheckBox regex = new JCheckBox("Regex");
-    private final JCheckBox openFileOnly = new JCheckBox("Open files only");
+    private final JCheckBox currentFileOnly = new JCheckBox("Current file");
+    private final JCheckBox openFilesOnly = new JCheckBox("Open files only");
     private final JSpinner contextSpinner = new JSpinner(new SpinnerNumberModel(1, 0, 20, 1));
     private final JLabel summary = new JLabel(" ");
     private final DefaultMutableTreeNode rootNode = new DefaultMutableTreeNode("results");
@@ -117,6 +118,7 @@ public final class SearchSidebar extends JPanel {
     private final JButton editorViewBtn = new JButton("Editor");
     private final JButton replaceAllBtn = new JButton("Replace All");
     private Supplier<ActiveFile> activeFile = () -> null;
+    private Supplier<List<ActiveFile>> openFiles = List::of;
     private BiConsumer<Path, SearchMatch> onOpenMatch = (p, m) -> {
     };
     private Consumer<SearchEditorRequest> onOpenInEditor = r -> {
@@ -156,7 +158,9 @@ public final class SearchSidebar extends JPanel {
         matchCase.setToolTipText("Match Case");
         wholeWord.setToolTipText("Match Whole Word");
         regex.setToolTipText("Use Regular Expression");
-        openFileOnly.setToolTipText("Search only the active editor file (includes unsaved changes). Include / Exclude still apply");
+        currentFileOnly.setToolTipText("Search only the selected editor tab (includes unsaved changes). Include / Exclude still apply");
+        openFilesOnly.setToolTipText("Search all open editor tabs (includes unsaved changes). Include / Exclude still apply");
+        wireExclusiveFileScope();
         contextSpinner.setToolTipText("Context lines (±N) when opening results on the right. Applies to text and table views");
         ((JSpinner.DefaultEditor) contextSpinner.getEditor()).getTextField().setColumns(2);
 
@@ -289,7 +293,8 @@ public final class SearchSidebar extends JPanel {
         useHitFiles.addActionListener(e -> applyHitFilesAsInclude());
         JPanel hitFileRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         hitFileRow.add(useHitFiles);
-        hitFileRow.add(openFileOnly);
+        hitFileRow.add(currentFileOnly);
+        hitFileRow.add(openFilesOnly);
 
         JPanel filterBlock = new JPanel();
         filterBlock.setLayout(new BoxLayout(filterBlock, BoxLayout.Y_AXIS));
@@ -469,6 +474,23 @@ public final class SearchSidebar extends JPanel {
 
     public void setActiveFileSupplier(Supplier<ActiveFile> activeFile) {
         this.activeFile = activeFile != null ? activeFile : () -> null;
+    }
+
+    public void setOpenFilesSupplier(Supplier<List<ActiveFile>> openFiles) {
+        this.openFiles = openFiles != null ? openFiles : List::of;
+    }
+
+    private void wireExclusiveFileScope() {
+        currentFileOnly.addItemListener(e -> {
+            if (currentFileOnly.isSelected()) {
+                openFilesOnly.setSelected(false);
+            }
+        });
+        openFilesOnly.addItemListener(e -> {
+            if (openFilesOnly.isSelected()) {
+                currentFileOnly.setSelected(false);
+            }
+        });
     }
 
     public String lastQuery() {
@@ -665,14 +687,25 @@ public final class SearchSidebar extends JPanel {
             return;
         }
 
-        boolean onlyOpen = openFileOnly.isSelected();
-        ActiveFile open = onlyOpen ? activeFile.get() : null;
+        boolean onlyCurrent = currentFileOnly.isSelected();
+        boolean onlyOpen = openFilesOnly.isSelected();
+        ActiveFile current = onlyCurrent ? activeFile.get() : null;
+        List<ActiveFile> opened = onlyOpen ? List.copyOf(openFiles.get()) : List.of();
         Path root = resolveSearchRoot();
-        if (onlyOpen) {
-            if (open == null || open.path() == null) {
+        if (onlyCurrent) {
+            if (current == null || current.path() == null) {
                 stopActiveSearch();
                 clearResults();
-                summary.setText("No open file");
+                summary.setText("No current file");
+                setResultActionsEnabled(false);
+                replaceAllBtn.setEnabled(false);
+                return;
+            }
+        } else if (onlyOpen) {
+            if (opened.isEmpty()) {
+                stopActiveSearch();
+                clearResults();
+                summary.setText("No open files");
                 setResultActionsEnabled(false);
                 replaceAllBtn.setEnabled(false);
                 return;
@@ -709,8 +742,9 @@ public final class SearchSidebar extends JPanel {
         final WorkspaceSearch.Handle handle = new WorkspaceSearch.Handle();
         activeSearch = handle;
         setSearching(true);
-        final Path rg = onlyOpen ? null : RipgrepLocator.resolve();
-        runningNote = onlyOpen ? "" : (rg == null ? "Java · no ripgrep" : "ripgrep");
+        boolean bufferSearch = onlyCurrent || onlyOpen;
+        final Path rg = bufferSearch ? null : RipgrepLocator.resolve();
+        runningNote = bufferSearch ? "" : (rg == null ? "Java · no ripgrep" : "ripgrep");
         summary.setText(runningNote.isEmpty() ? "Searching…" : "Searching… (" + runningNote + ")");
         onSearched.accept(query);
         clearResultsKeepingHistory();
@@ -718,9 +752,10 @@ public final class SearchSidebar extends JPanel {
         boolean mc = matchCase.isSelected();
         boolean ww = wholeWord.isSelected();
         boolean rx = regex.isSelected();
-        final ActiveFile target = open;
+        final ActiveFile currentTarget = current;
+        final List<ActiveFile> openTargets = opened;
         final Path searchRoot = root;
-        final WorkspaceSearch.Request request = onlyOpen ? null : new WorkspaceSearch.Request(
+        final WorkspaceSearch.Request request = bufferSearch ? null : new WorkspaceSearch.Request(
                 searchRoot, query, mc, ww, rx, includeFiles, includeDirs, excludeFiles, excludeDirs);
 
         new SwingWorker<WorkspaceSearch.Outcome, List<SearchMatch>>() {
@@ -730,19 +765,39 @@ public final class SearchSidebar extends JPanel {
                     return WorkspaceSearch.Outcome.cancelled(
                             rg == null ? WorkspaceSearch.Engine.JAVA : WorkspaceSearch.Engine.RIPGREP);
                 }
-                if (onlyOpen) {
-                    Path filterRoot = searchRoot != null
-                            ? searchRoot
-                            : (target.path().getParent() != null ? target.path().getParent() : target.path());
-                    FilePathFilter filter = FilePathFilter.parse(
-                            includeFiles, includeDirs, excludeFiles, excludeDirs);
-                    if (filter.accept(filterRoot, target.path())) {
-                        List<SearchMatch> found = SearchService.findInText(
-                                target.text(), target.path(), query, mc, ww, rx);
-                        if (!found.isEmpty() && !handle.isCancelled()) {
-                            publish(found);
-                        }
+                if (onlyCurrent) {
+                    searchOpenBuffers(
+                            List.of(currentTarget),
+                            searchRoot,
+                            includeFiles,
+                            includeDirs,
+                            excludeFiles,
+                            excludeDirs,
+                            query,
+                            mc,
+                            ww,
+                            rx,
+                            handle,
+                            this::publish);
+                    if (handle.isCancelled()) {
+                        return WorkspaceSearch.Outcome.cancelled(WorkspaceSearch.Engine.JAVA);
                     }
+                    return new WorkspaceSearch.Outcome(WorkspaceSearch.Engine.JAVA, false, null, null);
+                }
+                if (onlyOpen) {
+                    searchOpenBuffers(
+                            openTargets,
+                            searchRoot,
+                            includeFiles,
+                            includeDirs,
+                            excludeFiles,
+                            excludeDirs,
+                            query,
+                            mc,
+                            ww,
+                            rx,
+                            handle,
+                            this::publish);
                     if (handle.isCancelled()) {
                         return WorkspaceSearch.Outcome.cancelled(WorkspaceSearch.Engine.JAVA);
                     }
@@ -782,6 +837,42 @@ public final class SearchSidebar extends JPanel {
                 }
             }
         }.execute();
+    }
+
+    private void searchOpenBuffers(
+            List<ActiveFile> targets,
+            Path projectRoot,
+            String includeFiles,
+            String includeDirs,
+            String excludeFiles,
+            String excludeDirs,
+            String query,
+            boolean matchCase,
+            boolean wholeWord,
+            boolean regex,
+            WorkspaceSearch.Handle handle,
+            Consumer<List<SearchMatch>> publish
+    ) {
+        FilePathFilter filter = FilePathFilter.parse(includeFiles, includeDirs, excludeFiles, excludeDirs);
+        for (ActiveFile target : targets) {
+            if (handle.isCancelled()) {
+                return;
+            }
+            if (target == null || target.path() == null) {
+                continue;
+            }
+            Path filterRoot = projectRoot != null
+                    ? projectRoot
+                    : (target.path().getParent() != null ? target.path().getParent() : target.path());
+            if (!filter.accept(filterRoot, target.path())) {
+                continue;
+            }
+            List<SearchMatch> found = SearchService.findInText(
+                    target.text(), target.path(), query, matchCase, wholeWord, regex);
+            if (!found.isEmpty() && !handle.isCancelled()) {
+                publish.accept(found);
+            }
+        }
     }
 
     private void finishSearch(String query, WorkspaceSearch.Outcome outcome) {

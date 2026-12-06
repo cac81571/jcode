@@ -492,6 +492,17 @@ public final class MainFrame extends JFrame {
             }
             return new SearchSidebar.ActiveFile(editor.getFile(), editor.getText());
         });
+        searchTabs.setOpenFilesSupplier(() -> {
+            java.util.ArrayList<SearchSidebar.ActiveFile> files = new java.util.ArrayList<>();
+            for (Path path : editors.openDiskFiles()) {
+                CodeEditorPane editor = editors.findOpen(path);
+                if (editor == null || editor.isVirtual()) {
+                    continue;
+                }
+                files.add(new SearchSidebar.ActiveFile(editor.getFile(), editor.getText()));
+            }
+            return files;
+        });
         searchTabs.setOnOpenMatch((source, path, match) -> {
             openFile(path);
             // Defer so tree/table mouse handling does not steal focus back before highlight/scroll.

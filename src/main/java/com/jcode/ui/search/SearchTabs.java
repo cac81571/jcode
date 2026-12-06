@@ -14,6 +14,7 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Insets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -35,6 +36,7 @@ public final class SearchTabs extends JPanel {
     private final Supplier<Path> workspaceRoot;
     private int nextId = 1;
     private Supplier<ActiveFile> activeFile = () -> null;
+    private Supplier<List<ActiveFile>> openFiles = List::of;
     private MatchHandler onOpenMatch = (source, path, match) -> {
     };
     private Consumer<SearchEditorRequest> onOpenInEditor = request -> {
@@ -103,6 +105,22 @@ public final class SearchTabs extends JPanel {
 
     public void setActiveFileSupplier(Supplier<ActiveFile> activeFile) {
         this.activeFile = activeFile != null ? activeFile : () -> null;
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            Component component = tabs.getComponentAt(i);
+            if (component instanceof SearchSidebar sidebar) {
+                sidebar.setActiveFileSupplier(this.activeFile);
+            }
+        }
+    }
+
+    public void setOpenFilesSupplier(Supplier<List<ActiveFile>> openFiles) {
+        this.openFiles = openFiles != null ? openFiles : List::of;
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            Component component = tabs.getComponentAt(i);
+            if (component instanceof SearchSidebar sidebar) {
+                sidebar.setOpenFilesSupplier(this.openFiles);
+            }
+        }
     }
 
     public void setOnOpenMatch(MatchHandler onOpenMatch) {
@@ -142,6 +160,7 @@ public final class SearchTabs extends JPanel {
 
     private void wire(SearchSidebar sidebar) {
         sidebar.setActiveFileSupplier(() -> activeFile.get());
+        sidebar.setOpenFilesSupplier(() -> openFiles.get());
         sidebar.setOnOpenMatch((path, match) -> onOpenMatch.open(sidebar, path, match));
         sidebar.setOnOpenInEditor(request -> onOpenInEditor.accept(request));
         sidebar.setOnOpenTable(request -> onOpenTable.accept(request));
