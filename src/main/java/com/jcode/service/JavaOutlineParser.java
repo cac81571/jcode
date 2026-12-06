@@ -163,7 +163,10 @@ public final class JavaOutlineParser {
                     continue;
                 }
                 if (c == ';' && currentType() != null && currentType().bodyDepth == depth) {
-                    addFieldLike(false);
+                    // Interface / abstract methods end with ';' instead of '{'.
+                    if (!addMethodDeclIfPresent()) {
+                        addFieldLike(false);
+                    }
                     clearBuf();
                     continue;
                 }
@@ -265,6 +268,32 @@ public final class JavaOutlineParser {
                     frame.parent.children.add(symbol);
                 }
             }
+        }
+
+        /**
+         * Detects a method / abstract method declaration ending at {@code ;}
+         * (typical in interfaces and abstract classes).
+         *
+         * @return true if a method symbol was added
+         */
+        private boolean addMethodDeclIfPresent() {
+            TypeFrame owner = currentType();
+            if (owner == null) {
+                return false;
+            }
+            String header = normalize(buf.toString());
+            if (header.isEmpty() || !header.contains("(")) {
+                return false;
+            }
+            // Field initializers may contain '(' (e.g. lambdas); those have '=' before '('.
+            int eq = header.indexOf('=');
+            int paren = header.indexOf('(');
+            if (eq >= 0 && eq < paren) {
+                return false;
+            }
+            int before = owner.children.size();
+            addMethodLike(header, lineOfMethodName(), owner);
+            return owner.children.size() > before;
         }
 
         private void addMethodLike(String header, int atLine, TypeFrame owner) {
