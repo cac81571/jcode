@@ -23,7 +23,7 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Building…
-call mvn -q -DskipTests package
+call mvn -q -DskipTests clean package
 if errorlevel 1 (
   echo Build failed.
   exit /b 1
