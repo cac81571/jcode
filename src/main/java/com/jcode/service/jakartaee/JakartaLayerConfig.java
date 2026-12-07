@@ -15,7 +15,12 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Class-name suffix rules for Jakarta EE layer detection.
  *
- * <p>Loaded from {@code .jcode/jakartaee.properties} under the project root when present:
+ * <p>Loaded from {@code .jcode/jakartaee.properties} with priority
+ * <strong>project &gt; user home &gt; defaults</strong>:
+ * <ul>
+ *   <li>Project: {@code <project-root>/.jcode/jakartaee.properties}</li>
+ *   <li>User: {@code ~/.jcode/jakartaee.properties}</li>
+ * </ul>
  * <pre>
  * bean.suffixes=Bean
  * service.suffixes=Service
@@ -23,7 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * dao.suffixes=Mapper,Dao,DAO,Repository
  * </pre>
  *
- * <p>Classification priority: DAO → SERVICE_IMPL → SERVICE → BEAN.
+ * <p>Each file may omit keys (fall through to the next layer) or set a blank value (clear the list).
+ * Classification priority: DAO → SERVICE_IMPL → SERVICE → BEAN.
  * Matching uses {@link String#endsWith(String)} (case-sensitive).
  */
 public final class JakartaLayerConfig {
@@ -42,9 +48,23 @@ public final class JakartaLayerConfig {
             List.of("Mapper", "Dao", "DAO", "Repository")
     );
 
-    private static final ConcurrentHashMap<Path, CacheEntry> CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<CacheKey, CacheEntry> CACHE = new ConcurrentHashMap<>();
 
-    private record CacheEntry(long mtime, boolean present, JakartaLayerConfig config) {
+    private record CacheKey(Path projectRoot, Path userFile) {
+    }
+
+    private record FileStamp(boolean present, long mtime) {
+        static final FileStamp MISSING = new FileStamp(false, -1L);
+
+        boolean sameAs(FileStamp other) {
+            return present == other.present && mtime == other.mtime;
+        }
+    }
+
+    private record CacheEntry(FileStamp project, FileStamp user, JakartaLayerConfig config) {
+        boolean matches(FileStamp projectStamp, FileStamp userStamp) {
+            return project.sameAs(projectStamp) && user.sameAs(userStamp);
+        }
     }
 
     private final List<String> beanSuffixes;
@@ -80,40 +100,75 @@ public final class JakartaLayerConfig {
         return daoSuffixes;
     }
 
-    /** Project root → config file (mtime-cached). Missing/unreadable file yields {@link #DEFAULT}. */
+    /** {@code ~/.jcode/jakartaee.properties}, or {@code null} if {@code user.home} is unavailable. */
+    public static Path userConfigFile() {
+        String home = System.getProperty("user.home", "");
+        if (home.isBlank()) {
+            return null;
+        }
+        return Path.of(home).resolve(RELATIVE_PATH).toAbsolutePath().normalize();
+    }
+
+    /**
+     * Resolve config for a project: project file overrides user-home file, which overrides
+     * {@link #DEFAULT}. Results are mtime-cached per project/user path pair.
+     */
     public static JakartaLayerConfig forProject(Path projectRoot) {
-        if (projectRoot == null) {
-            return DEFAULT;
-        }
-        Path root = projectRoot.toAbsolutePath().normalize();
-        Path file = root.resolve(RELATIVE_PATH);
-        long mtime;
-        boolean present;
-        try {
-            present = Files.isRegularFile(file);
-            mtime = present ? Files.getLastModifiedTime(file).toMillis() : -1L;
-        } catch (IOException e) {
-            return DEFAULT;
-        }
-        CacheEntry cached = CACHE.get(root);
-        if (cached != null && cached.mtime == mtime && cached.present == present) {
+        return resolve(projectRoot, userConfigFile());
+    }
+
+    /** Same as {@link #forProject(Path)} with an explicit user config path (tests / tooling). */
+    static JakartaLayerConfig resolve(Path projectRoot, Path userConfigFile) {
+        Path root = projectRoot == null ? null : projectRoot.toAbsolutePath().normalize();
+        Path userFile = userConfigFile == null ? null : userConfigFile.toAbsolutePath().normalize();
+
+        Path projectFile = root == null ? null : root.resolve(RELATIVE_PATH);
+        FileStamp projectStamp = stamp(projectFile);
+        FileStamp userStamp = stamp(userFile);
+
+        CacheKey key = new CacheKey(root, userFile);
+        CacheEntry cached = CACHE.get(key);
+        if (cached != null && cached.matches(projectStamp, userStamp)) {
             return cached.config;
         }
-        JakartaLayerConfig config = present ? loadFile(file) : DEFAULT;
-        CACHE.put(root, new CacheEntry(mtime, present, config));
+
+        JakartaLayerConfig config = DEFAULT;
+        if (userStamp.present) {
+            Properties userProps = loadProperties(userFile);
+            if (userProps != null) {
+                config = fromProperties(userProps, config);
+            }
+        }
+        if (projectStamp.present) {
+            Properties projectProps = loadProperties(projectFile);
+            if (projectProps != null) {
+                config = fromProperties(projectProps, config);
+            }
+        }
+
+        CACHE.put(key, new CacheEntry(projectStamp, userStamp, config));
         return config;
     }
 
     /** Parse properties text (for tests). Missing keys keep defaults; blank values clear the list. */
     public static JakartaLayerConfig fromProperties(Properties props) {
+        return fromProperties(props, DEFAULT);
+    }
+
+    /**
+     * Apply {@code props} on top of {@code base}. Missing keys keep {@code base}; blank values clear
+     * the list for that key.
+     */
+    public static JakartaLayerConfig fromProperties(Properties props, JakartaLayerConfig base) {
+        JakartaLayerConfig fallback = base == null ? DEFAULT : base;
         if (props == null || props.isEmpty()) {
-            return DEFAULT;
+            return fallback;
         }
         return new JakartaLayerConfig(
-                readSuffixes(props, KEY_BEAN, DEFAULT.beanSuffixes),
-                readSuffixes(props, KEY_SERVICE, DEFAULT.serviceSuffixes),
-                readSuffixes(props, KEY_SERVICE_IMPL, DEFAULT.serviceImplSuffixes),
-                readSuffixes(props, KEY_DAO, DEFAULT.daoSuffixes)
+                readSuffixes(props, KEY_BEAN, fallback.beanSuffixes),
+                readSuffixes(props, KEY_SERVICE, fallback.serviceSuffixes),
+                readSuffixes(props, KEY_SERVICE_IMPL, fallback.serviceImplSuffixes),
+                readSuffixes(props, KEY_DAO, fallback.daoSuffixes)
         );
     }
 
@@ -165,13 +220,27 @@ public final class JakartaLayerConfig {
         return type;
     }
 
-    private static JakartaLayerConfig loadFile(Path file) {
+    private static FileStamp stamp(Path file) {
+        if (file == null) {
+            return FileStamp.MISSING;
+        }
+        try {
+            if (!Files.isRegularFile(file)) {
+                return FileStamp.MISSING;
+            }
+            return new FileStamp(true, Files.getLastModifiedTime(file).toMillis());
+        } catch (IOException e) {
+            return FileStamp.MISSING;
+        }
+    }
+
+    private static Properties loadProperties(Path file) {
         try (InputStream in = Files.newInputStream(file)) {
             Properties props = new Properties();
             props.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
-            return fromProperties(props);
+            return props;
         } catch (IOException e) {
-            return DEFAULT;
+            return null;
         }
     }
 

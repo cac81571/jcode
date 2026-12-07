@@ -71,12 +71,73 @@ class JakartaLayerConfigTest {
                 dao.suffixes=Mapper
                 """, StandardCharsets.UTF_8);
 
-        JakartaLayerConfig cfg = JakartaLayerConfig.forProject(temp);
+        // No user config → project overlays defaults only
+        JakartaLayerConfig cfg = JakartaLayerConfig.resolve(temp, null);
         assertEquals(Kind.BEAN, cfg.classify("HomeController"));
         assertEquals(Kind.DAO, cfg.classify("OrderMapper"));
         assertEquals(Kind.OTHER, cfg.classify("CustomerDao"));
         // unset keys keep defaults
         assertEquals(Kind.SERVICE, cfg.classify("OrderService"));
+    }
+
+    @Test
+    void userHomeConfigAppliesWhenProjectMissing() throws Exception {
+        Path userHome = temp.resolve("user-home");
+        Path userConf = userHome.resolve(".jcode").resolve("jakartaee.properties");
+        Files.createDirectories(userConf.getParent());
+        Files.writeString(userConf, """
+                bean.suffixes=Bean,Controller,Action
+                dao.suffixes=Mapper,Dao
+                """, StandardCharsets.UTF_8);
+
+        Path project = temp.resolve("project");
+        Files.createDirectories(project);
+
+        JakartaLayerConfig cfg = JakartaLayerConfig.resolve(project, userConf);
+        assertEquals(Kind.BEAN, cfg.classify("HomeController"));
+        assertEquals(Kind.BEAN, cfg.classify("LoginAction"));
+        assertEquals(Kind.DAO, cfg.classify("CustomerDao"));
+        assertEquals(Kind.SERVICE, cfg.classify("OrderService"));
+    }
+
+    @Test
+    void projectOverridesUserKeyByKey() throws Exception {
+        Path userConf = temp.resolve("user").resolve(".jcode").resolve("jakartaee.properties");
+        Files.createDirectories(userConf.getParent());
+        Files.writeString(userConf, """
+                bean.suffixes=Bean,Controller,Action
+                dao.suffixes=Mapper,Dao,DAO
+                """, StandardCharsets.UTF_8);
+
+        Path project = temp.resolve("project");
+        Path projectConf = project.resolve(".jcode").resolve("jakartaee.properties");
+        Files.createDirectories(projectConf.getParent());
+        // Only override bean; dao should remain from user
+        Files.writeString(projectConf, """
+                bean.suffixes=Bean,Controller
+                """, StandardCharsets.UTF_8);
+
+        JakartaLayerConfig cfg = JakartaLayerConfig.resolve(project, userConf);
+        assertEquals(Kind.BEAN, cfg.classify("HomeController"));
+        assertEquals(Kind.OTHER, cfg.classify("LoginAction")); // cleared by project (no Action)
+        assertEquals(Kind.DAO, cfg.classify("CustomerDao")); // from user
+        assertEquals(Kind.SERVICE, cfg.classify("OrderService")); // default
+    }
+
+    @Test
+    void projectBlankClearsUserList() throws Exception {
+        Path userConf = temp.resolve("user").resolve(".jcode").resolve("jakartaee.properties");
+        Files.createDirectories(userConf.getParent());
+        Files.writeString(userConf, "dao.suffixes=Mapper,Dao\n", StandardCharsets.UTF_8);
+
+        Path project = temp.resolve("project");
+        Path projectConf = project.resolve(".jcode").resolve("jakartaee.properties");
+        Files.createDirectories(projectConf.getParent());
+        Files.writeString(projectConf, "dao.suffixes=\n", StandardCharsets.UTF_8);
+
+        JakartaLayerConfig cfg = JakartaLayerConfig.resolve(project, userConf);
+        assertTrue(cfg.daoSuffixes().isEmpty());
+        assertEquals(Kind.OTHER, cfg.classify("OrderMapper"));
     }
 
     @Test
