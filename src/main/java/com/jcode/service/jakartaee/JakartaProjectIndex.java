@@ -57,6 +57,7 @@ public final class JakartaProjectIndex {
         if (projectRoot == null || !Files.isDirectory(projectRoot)) {
             return model;
         }
+        JakartaLayerConfig layers = JakartaLayerConfig.forProject(projectRoot);
         List<Path> files = WorkspaceFiles.listFiles(projectRoot);
         List<JavaCallParser.TypeInfo> javaTypes = new ArrayList<>();
         for (Path file : files) {
@@ -82,7 +83,7 @@ public final class JakartaProjectIndex {
                 }
             } else if (lower.endsWith(".java")) {
                 String text = readCached(file);
-                JavaCallParser.TypeInfo info = JavaCallParser.parse(file, text);
+                JavaCallParser.TypeInfo info = JavaCallParser.parse(file, text, layers);
                 if (info != null) {
                     javaTypes.add(info);
                 }

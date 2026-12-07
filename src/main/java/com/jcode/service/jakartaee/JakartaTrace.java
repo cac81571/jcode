@@ -156,7 +156,9 @@ public final class JakartaTrace {
             if (lower.endsWith(".java")) {
                 try {
                     String text = com.jcode.service.SearchService.readText(file);
-                    TypeInfo info = JavaCallParser.parse(file, text);
+                    Path projectRoot = JakartaProjectIndex.resolveProjectRoot(file);
+                    JakartaLayerConfig layers = JakartaLayerConfig.forProject(projectRoot);
+                    TypeInfo info = JavaCallParser.parse(file, text, layers);
                     if (info != null) {
                         Layer fromKind = layerOf(info.kind());
                         if (fromKind != null) {

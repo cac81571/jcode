@@ -45,7 +45,6 @@ public final class JavaCallParser {
             "sqlSession\\.(?:selectList|selectOne|selectMap|insert|update|delete)\\s*\\(\\s*\"([^\"]+)\"");
     private static final Pattern ANN_SQL = Pattern.compile(
             "@(Select|Insert|Update|Delete)\\s*\\(\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
-    private static final Pattern MAPPER_ANN = Pattern.compile("@Mapper\\b");
 
     public enum Kind {
         BEAN, SERVICE, SERVICE_IMPL, DAO, OTHER
@@ -82,17 +81,26 @@ public final class JavaCallParser {
             String named,
             List<String> interfaces,
             List<Injected> injected,
-            List<MethodInfo> methods
+            List<MethodInfo> methods,
+            JakartaLayerConfig layers
     ) {
+        public TypeInfo {
+            layers = layers == null ? JakartaLayerConfig.DEFAULT : layers;
+        }
     }
 
     private JavaCallParser() {
     }
 
     public static TypeInfo parse(Path file, String source) {
+        return parse(file, source, JakartaLayerConfig.DEFAULT);
+    }
+
+    public static TypeInfo parse(Path file, String source, JakartaLayerConfig layers) {
         if (source == null || source.isBlank()) {
             return null;
         }
+        JakartaLayerConfig config = layers == null ? JakartaLayerConfig.DEFAULT : layers;
         String packageName = firstGroup(PACKAGE, source, "");
         Matcher typeMatch = TYPE_DECL.matcher(source);
         if (!typeMatch.find()) {
@@ -140,10 +148,10 @@ public final class JavaCallParser {
             fieldTypes.put(i.field(), i.type());
         }
 
-        Kind kind = classify(simple, named, isInterface, MAPPER_ANN.matcher(source).find(), interfaces);
+        Kind kind = config.classify(simple);
         List<MethodInfo> methods = parseMethods(source, fieldTypes, isInterface, simple);
 
-        return new TypeInfo(file, packageName, simple, fqcn, kind, named, interfaces, injected, methods);
+        return new TypeInfo(file, packageName, simple, fqcn, kind, named, interfaces, injected, methods, config);
     }
 
     public static void contribute(JakartaModel model, TypeInfo info) {
@@ -155,14 +163,7 @@ public final class JavaCallParser {
             case BEAN -> contributeBean(model, info, file);
             case SERVICE, SERVICE_IMPL -> contributeService(model, info, file);
             case DAO -> contributeDao(model, info, file);
-            default -> {
-                if (!info.interfaces().isEmpty() || !info.injected().isEmpty()) {
-                    // Still useful as service-like if it injects DAOs.
-                    if (looksLikeServiceImpl(info)) {
-                        contributeService(model, info, file);
-                    }
-                }
-            }
+            default -> { }
         }
     }
 
@@ -177,19 +178,21 @@ public final class JavaCallParser {
                 NodeId namedId = JakartaModel.beanId(info.named(), method.name());
                 model.alias(namedId, classId);
             }
+            JakartaLayerConfig layers = info.layers();
             for (Call call : method.calls()) {
                 String type = typeOf(info, call.field());
                 if (type == null) {
                     continue;
                 }
-                if (isServiceType(type) || isDaoType(type)) {
-                    NodeId target = isDaoType(type)
+                if (layers.isServiceType(type) || layers.isDaoType(type)) {
+                    NodeId target = layers.isDaoType(type)
                             ? JakartaModel.daoId(type, call.method())
-                            : JakartaModel.serviceId(serviceKey(type), call.method());
-                    if (isDaoType(type)) {
+                            : JakartaModel.serviceId(layers.serviceKey(type), call.method());
+                    if (layers.isDaoType(type)) {
                         model.put(new Node(target, type, call.method(), "", new Location(file, call.line())));
                     } else {
-                        model.put(new Node(target, serviceKey(type), call.method(), "", new Location(file, call.line())));
+                        model.put(new Node(target, layers.serviceKey(type), call.method(), "",
+                                new Location(file, call.line())));
                     }
                     model.link(classId, target);
                 }
@@ -198,6 +201,7 @@ public final class JavaCallParser {
     }
 
     private static void contributeService(JakartaModel model, TypeInfo info, Path file) {
+        JakartaLayerConfig layers = info.layers();
         String serviceName = serviceDisplayName(info);
         for (MethodInfo method : info.methods()) {
             if (isAccessor(method.name())) {
@@ -218,7 +222,7 @@ public final class JavaCallParser {
             }
             for (Call call : method.calls()) {
                 String type = typeOf(info, call.field());
-                if (type == null || !isDaoType(type)) {
+                if (type == null || !layers.isDaoType(type)) {
                     continue;
                 }
                 NodeId daoId = JakartaModel.daoId(type, call.method());
@@ -346,54 +350,17 @@ public final class JavaCallParser {
         return source.substring(start, end);
     }
 
-    private static Kind classify(
-            String simple,
-            String named,
-            boolean isInterface,
-            boolean mapperAnn,
-            List<String> interfaces
-    ) {
-        if (named != null) {
-            return Kind.BEAN;
-        }
-        if (mapperAnn || isDaoType(simple)) {
-            return Kind.DAO;
-        }
-        if (simple.endsWith("ServiceImpl") || interfaces.stream().anyMatch(JavaCallParser::isServiceType)) {
-            return Kind.SERVICE_IMPL;
-        }
-        if (isServiceType(simple) || (isInterface && simple.endsWith("Service"))) {
-            return Kind.SERVICE;
-        }
-        if (simple.endsWith("Bean")) {
-            return Kind.BEAN;
-        }
-        return Kind.OTHER;
-    }
-
-    private static boolean looksLikeServiceImpl(TypeInfo info) {
-        for (Injected i : info.injected()) {
-            if (isDaoType(i.type())) {
-                return true;
-            }
-        }
-        return info.simpleName().endsWith("Service") || info.simpleName().endsWith("ServiceImpl");
-    }
-
     private static String serviceDisplayName(TypeInfo info) {
+        JakartaLayerConfig layers = info.layers();
         for (String iface : info.interfaces()) {
-            if (isServiceType(iface)) {
+            if (layers.isServiceType(iface)) {
                 return iface;
             }
         }
-        if (info.simpleName().endsWith("ServiceImpl")) {
-            return info.simpleName().substring(0, info.simpleName().length() - 4);
+        if (info.kind() == Kind.SERVICE_IMPL) {
+            return layers.serviceKey(info.simpleName());
         }
         return info.simpleName();
-    }
-
-    private static String serviceKey(String type) {
-        return type.endsWith("ServiceImpl") ? type.substring(0, type.length() - 4) : type;
     }
 
     private static String typeOf(TypeInfo info, String field) {
@@ -403,17 +370,6 @@ public final class JavaCallParser {
             }
         }
         return null;
-    }
-
-    private static boolean isServiceType(String type) {
-        return type != null && (type.endsWith("Service") || type.endsWith("ServiceImpl"));
-    }
-
-    private static boolean isDaoType(String type) {
-        if (type == null) {
-            return false;
-        }
-        return type.endsWith("Mapper") || type.endsWith("Dao") || type.endsWith("DAO") || type.endsWith("Repository");
     }
 
     private static boolean isAccessor(String name) {
