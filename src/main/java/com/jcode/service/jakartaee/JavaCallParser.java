@@ -8,9 +8,11 @@ import com.jcode.service.jakartaee.JakartaModel.NodeId;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,10 +43,19 @@ public final class JavaCallParser {
                     + "(\\w+)\\s*\\(([^;{]*)\\)\\s*(?:throws\\s+[^{;]+)?\\s*(\\{|;)");
     private static final Pattern CALL = Pattern.compile(
             "\\b([a-zA-Z_][\\w$]*)\\.([a-zA-Z_][\\w$]*)\\s*\\(");
+    /** Unqualified {@code method(} — not preceded by {@code .} (avoids {@code field.method}). */
+    private static final Pattern LOCAL_CALL = Pattern.compile(
+            "(?<![.\\w$])([a-zA-Z_][\\w$]*)\\s*\\(");
     private static final Pattern SQLSESSION = Pattern.compile(
             "sqlSession\\.(?:selectList|selectOne|selectMap|insert|update|delete)\\s*\\(\\s*\"([^\"]+)\"");
     private static final Pattern ANN_SQL = Pattern.compile(
             "@(Select|Insert|Update|Delete)\\s*\\(\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+    private static final Set<String> NON_CALL_NAMES = Set.of(
+            "if", "for", "while", "switch", "catch", "return", "synchronized", "assert",
+            "try", "else", "do", "new", "throw", "instanceof");
+
+    /** Sentinel {@link Call#field()} for same-class method calls ({@code this.x()} / {@code x()}). */
+    public static final String SELF = "this";
 
     public enum Kind {
         BEAN, SERVICE, SERVICE_IMPL, DAO, OTHER
@@ -53,6 +64,9 @@ public final class JavaCallParser {
     public record Injected(String type, String field) {
     }
 
+    /**
+     * A call site. {@code field} is an injected field name, or {@link #SELF} for same-class calls.
+     */
     public record Call(String field, String method, int line) {
     }
 
@@ -180,6 +194,16 @@ public final class JavaCallParser {
             }
             JakartaLayerConfig layers = info.layers();
             for (Call call : method.calls()) {
+                if (SELF.equals(call.field())) {
+                    NodeId target = JakartaModel.beanId(info.simpleName(), call.method());
+                    model.put(new Node(target, info.simpleName(), call.method(), "",
+                            new Location(file, call.line())));
+                    model.link(classId, target);
+                    if (info.named() != null) {
+                        model.alias(JakartaModel.beanId(info.named(), call.method()), target);
+                    }
+                    continue;
+                }
                 String type = typeOf(info, call.field());
                 if (type == null) {
                     continue;
@@ -221,6 +245,16 @@ public final class JavaCallParser {
                 model.alias(JakartaModel.serviceId(iface, method.name()), serviceId);
             }
             for (Call call : method.calls()) {
+                if (SELF.equals(call.field())) {
+                    NodeId target = JakartaModel.serviceId(serviceName, call.method());
+                    model.put(new Node(target, serviceName, call.method(), "",
+                            new Location(file, call.line())));
+                    model.link(serviceId, target);
+                    if (!serviceName.equals(info.simpleName())) {
+                        model.alias(JakartaModel.serviceId(info.simpleName(), call.method()), target);
+                    }
+                    continue;
+                }
                 String type = typeOf(info, call.field());
                 if (type == null || !layers.isDaoType(type)) {
                     continue;
@@ -278,19 +312,37 @@ public final class JavaCallParser {
             boolean isInterface,
             String typeName
     ) {
-        List<MethodInfo> methods = new ArrayList<>();
+        record RawMethod(
+                String name,
+                String label,
+                int line,
+                boolean abstractOrInterface,
+                boolean constructor,
+                int bodyStartInCode,
+                String body,
+                List<String> sqlKeys,
+                String annotationSql,
+                Crud annotationCrud
+        ) {
+        }
+
+        List<RawMethod> raws = new ArrayList<>();
         String code = maskCommentsAndStrings(source);
         Matcher m = METHOD.matcher(code);
         while (m.find()) {
             String returnType = m.group(1);
             String name = m.group(2);
             String params = m.group(3) == null ? "" : m.group(3);
-            if (name == null || "if".equals(name) || "for".equals(name) || "while".equals(name)
-                    || "switch".equals(name) || "catch".equals(name) || "return".equals(name)) {
+            if (name == null || NON_CALL_NAMES.contains(name)) {
                 continue;
             }
             boolean constructor = returnType == null && name.equals(typeName);
             boolean noBody = ";".equals(m.group(4));
+            // Call statements like {@code search();} or {@code addMessage("x");} look like
+            // method declarations with no return type; real abstract/interface methods have one.
+            if (noBody && returnType == null) {
+                continue;
+            }
             int start = m.end();
             int line = lineAt(source, m.start(2));
             String body = "";
@@ -299,16 +351,6 @@ public final class JavaCallParser {
                 if (end > start) {
                     body = code.substring(start, end);
                 }
-            }
-            List<Call> calls = new ArrayList<>();
-            Matcher call = CALL.matcher(body);
-            while (call.find()) {
-                String field = call.group(1);
-                if (!fieldTypes.containsKey(field)) {
-                    continue;
-                }
-                int callLine = lineAt(source, start + call.start());
-                calls.add(new Call(field, call.group(2), Math.max(line, callLine)));
             }
             List<String> sqlKeys = new ArrayList<>();
             int bodyEnd = noBody ? m.end() : matchingBrace(code, start - 1);
@@ -335,10 +377,68 @@ public final class JavaCallParser {
                 annCrud = SqlTableExtractor.crudFromTag(lastTag);
             }
             String label = JavaOutlineParser.formatMethodLabel(name, params, returnType, constructor);
+            raws.add(new RawMethod(
+                    name, label, line, isInterface || noBody, constructor, start, body, sqlKeys, annSql, annCrud));
+        }
+
+        Set<String> localMethods = new HashSet<>();
+        for (RawMethod raw : raws) {
+            if (!raw.constructor && !isAccessor(raw.name)) {
+                localMethods.add(raw.name);
+            }
+        }
+
+        List<MethodInfo> methods = new ArrayList<>();
+        for (RawMethod raw : raws) {
+            List<Call> calls = collectCalls(source, raw.body, raw.bodyStartInCode, raw.line, raw.name,
+                    fieldTypes, localMethods);
             methods.add(new MethodInfo(
-                    name, label, line, isInterface || noBody, calls, sqlKeys, annSql, annCrud));
+                    raw.name, raw.label, raw.line, raw.abstractOrInterface, calls,
+                    raw.sqlKeys, raw.annotationSql, raw.annotationCrud));
         }
         return methods;
+    }
+
+    private static List<Call> collectCalls(
+            String source,
+            String body,
+            int bodyStartInCode,
+            int methodLine,
+            String methodName,
+            Map<String, String> fieldTypes,
+            Set<String> localMethods
+    ) {
+        List<Call> calls = new ArrayList<>();
+        if (body == null || body.isEmpty()) {
+            return calls;
+        }
+        Matcher call = CALL.matcher(body);
+        while (call.find()) {
+            String field = call.group(1);
+            String callee = call.group(2);
+            int callLine = Math.max(methodLine, lineAt(source, bodyStartInCode + call.start()));
+            if (SELF.equals(field)) {
+                if (localMethods.contains(callee) && !callee.equals(methodName)) {
+                    calls.add(new Call(SELF, callee, callLine));
+                }
+                continue;
+            }
+            if (fieldTypes.containsKey(field)) {
+                calls.add(new Call(field, callee, callLine));
+            }
+        }
+        Matcher local = LOCAL_CALL.matcher(body);
+        while (local.find()) {
+            String callee = local.group(1);
+            if (NON_CALL_NAMES.contains(callee)
+                    || !localMethods.contains(callee)
+                    || callee.equals(methodName)) {
+                continue;
+            }
+            int callLine = Math.max(methodLine, lineAt(source, bodyStartInCode + local.start()));
+            calls.add(new Call(SELF, callee, callLine));
+        }
+        return calls;
     }
 
     private static String sourceRegion(String source, int from, int to) {

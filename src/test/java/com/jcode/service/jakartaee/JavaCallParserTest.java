@@ -2,6 +2,7 @@ package com.jcode.service.jakartaee;
 
 import com.jcode.service.jakartaee.JakartaModel.Layer;
 import com.jcode.service.jakartaee.JakartaModel.Node;
+import com.jcode.service.jakartaee.JakartaModel.NodeId;
 import com.jcode.service.jakartaee.JavaCallParser.TypeInfo;
 import org.junit.jupiter.api.Test;
 
@@ -172,5 +173,84 @@ class JavaCallParserTest {
         Node decrease = model.get(JakartaModel.daoId("InventoryMapper", "decrease"));
         assertNotNull(decrease);
         assertEquals("decrease(Long, int) : int", decrease.col2());
+    }
+
+    @Test
+    void beanLinksSameClassMethodCalls() {
+        String source = """
+                package com.example.web;
+                import jakarta.inject.Inject;
+                import jakarta.inject.Named;
+                @Named("orderBean")
+                public class OrderBean {
+                    @Inject
+                    private OrderService orderService;
+                    public void onCustomerChange() {
+                        search();
+                    }
+                    public String search() {
+                        orders = orderService.findOrders(customerId);
+                        addMessage("hi");
+                        return null;
+                    }
+                    public void delete(Long id) {
+                        orderService.delete(id);
+                        this.search();
+                    }
+                }
+                """;
+        TypeInfo info = JavaCallParser.parse(Path.of("OrderBean.java"), source);
+        assertNotNull(info);
+        JakartaModel model = new JakartaModel();
+        JavaCallParser.contribute(model, info);
+
+        NodeId search = JakartaModel.beanId("OrderBean", "search");
+        NodeId change = JakartaModel.beanId("OrderBean", "onCustomerChange");
+        NodeId delete = JakartaModel.beanId("OrderBean", "delete");
+        assertTrue(model.callees(Set.of(change)).contains(search), model.edges().toString());
+        assertTrue(model.callees(Set.of(delete)).contains(search), model.edges().toString());
+        assertTrue(model.callers(Set.of(search)).contains(change), model.edges().toString());
+        assertTrue(info.methods().stream()
+                .filter(m -> m.name().equals("search"))
+                .flatMap(m -> m.calls().stream())
+                .noneMatch(c -> "addMessage".equals(c.method())), "parent method must not be linked");
+    }
+
+    @Test
+    void serviceLinksSameClassMethodCalls() {
+        String source = """
+                package com.example.service.impl;
+                import jakarta.inject.Inject;
+                public class OrderServiceImpl implements OrderService {
+                    private final OrderMapper orderMapper;
+                    @Inject
+                    public OrderServiceImpl(OrderMapper orderMapper) {
+                        this.orderMapper = orderMapper;
+                    }
+                    public void register(Order order) {
+                        prepare(order);
+                        orderMapper.insertOrder(order);
+                    }
+                    private void prepare(Order order) {
+                        this.validate(order);
+                    }
+                    private void validate(Order order) {
+                        orderMapper.selectByCustomer(order.getCustomerId());
+                    }
+                }
+                """;
+        TypeInfo info = JavaCallParser.parse(Path.of("OrderServiceImpl.java"), source);
+        assertNotNull(info);
+        JakartaModel model = new JakartaModel();
+        JavaCallParser.contribute(model, info);
+
+        NodeId register = JakartaModel.serviceId("OrderService", "register");
+        NodeId prepare = JakartaModel.serviceId("OrderService", "prepare");
+        NodeId validate = JakartaModel.serviceId("OrderService", "validate");
+        assertTrue(model.callees(Set.of(register)).contains(prepare), model.edges().toString());
+        assertTrue(model.callees(Set.of(prepare)).contains(validate), model.edges().toString());
+        assertTrue(model.callees(Set.of(validate)).stream()
+                .anyMatch(id -> id.equals(JakartaModel.daoId("OrderMapper", "selectByCustomer"))),
+                model.edges().toString());
     }
 }
