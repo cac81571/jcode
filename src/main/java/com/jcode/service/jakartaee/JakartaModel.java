@@ -85,13 +85,14 @@ public final class JakartaModel {
             return;
         }
         // Keep the richer SQL/snippet; prefer Outline-style method labels over bare names.
-        // When the label upgrades (call-site stub → definition), take the definition's
-        // location so Service/DAO rows jump to their own file, not the Bean call site.
+        // When a stub is upgraded to a definition (richer label and/or SQL), take the
+        // definition's location so Service/DAO rows jump to their own file / mapper XML.
         String previousCol2 = previous.col2();
         String col2 = preferMethodLabel(previousCol2, node.col2());
         String col3 = !previous.col3().isBlank() ? previous.col3() : node.col3();
         boolean labelUpgraded = !col2.equals(previousCol2) && col2.equals(nullToEmpty(node.col2()));
-        Location loc = preferLocation(previous.location(), node.location(), labelUpgraded);
+        boolean sqlUpgraded = previous.col3().isBlank() && !nullToEmpty(node.col3()).isBlank();
+        Location loc = preferLocation(previous.location(), node.location(), labelUpgraded || sqlUpgraded);
         if ((previous.col3().isBlank() && !node.col3().isBlank())
                 || (previous.location() == null || previous.location().file() == null)
                 || !col2.equals(previousCol2)) {

@@ -72,7 +72,8 @@ public final class JakartaProjectIndex {
             } else if (lower.endsWith(".xml") && isMapperXml(name, file)) {
                 String text = readCached(file);
                 for (Statement st : MyBatisXmlParser.parse(file, text)) {
-                    model.put(st.daoNode());
+                    // Force so a later Service/Bean call stub cannot steal the jump location.
+                    model.putForce(st.daoNode());
                     // Also alias FQCN-style ids used by SqlSession strings.
                     String simple = st.daoNode().col1();
                     model.alias(JakartaModel.daoId(simpleName(st.namespace()), st.id()), st.daoNode().id());
@@ -92,16 +93,75 @@ public final class JakartaProjectIndex {
         for (JavaCallParser.TypeInfo info : javaTypes) {
             JavaCallParser.contribute(model, info);
         }
+        // OrderDao.foo → OrderClient.foo when both exist (MyBatis Client + SqlClient.xml pattern).
+        aliasDaoToMatchingClient(model);
         return model;
+    }
+
+    /**
+     * When a {@code *Dao} method and a same-stem {@code *Client} method both exist, alias the Dao
+     * id to the Client id so SQL / tables from {@code *SqlClient.xml} attach to the call chain.
+     */
+    private static void aliasDaoToMatchingClient(JakartaModel model) {
+        List<Node> daoNodes = new ArrayList<>();
+        for (Node node : model.allNodes()) {
+            if (node.layer() == JakartaModel.Layer.DAO) {
+                daoNodes.add(node);
+            }
+        }
+        for (Node dao : daoNodes) {
+            String type = dao.col1();
+            if (!type.endsWith("Dao") && !type.endsWith("DAO")) {
+                continue;
+            }
+            String stem = type.endsWith("DAO")
+                    ? type.substring(0, type.length() - 3)
+                    : type.substring(0, type.length() - 3);
+            if (stem.isEmpty()) {
+                continue;
+            }
+            String method = methodKey(dao.id().key(), type);
+            if (method.isEmpty()) {
+                continue;
+            }
+            JakartaModel.NodeId clientId = JakartaModel.daoId(stem + "Client", method);
+            Node client = model.get(clientId);
+            if (client == null || client.id().equals(dao.id())) {
+                continue;
+            }
+            model.alias(dao.id(), client.id());
+        }
+    }
+
+    private static String methodKey(String nodeKey, String type) {
+        if (nodeKey == null || type == null) {
+            return "";
+        }
+        String prefix = type + ".";
+        if (nodeKey.startsWith(prefix)) {
+            return nodeKey.substring(prefix.length());
+        }
+        int dot = nodeKey.lastIndexOf('.');
+        return dot < 0 ? nodeKey : nodeKey.substring(dot + 1);
     }
 
     private static boolean isMapperXml(String name, Path file) {
         String lower = name.toLowerCase(Locale.ROOT);
-        if (lower.endsWith("mapper.xml") || lower.endsWith("dao.xml")) {
+        if (lower.endsWith("mapper.xml")
+                || lower.endsWith("dao.xml")
+                || lower.endsWith("sqlclient.xml")
+                || lower.endsWith("client.xml")) {
+            return true;
+        }
+        // e.g. OrderSqlMap.xml under a sql/ resources folder
+        if (lower.contains("sql") && lower.endsWith(".xml")) {
             return true;
         }
         String path = file.toString().toLowerCase(Locale.ROOT);
-        return path.contains("dao") || path.contains("mapper") || path.contains("mybatis");
+        return path.contains("dao")
+                || path.contains("mapper")
+                || path.contains("mybatis")
+                || path.contains("sql");
     }
 
     private static String simpleName(String fqcn) {

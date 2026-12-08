@@ -46,8 +46,15 @@ public final class JavaCallParser {
     /** Unqualified {@code method(} — not preceded by {@code .} (avoids {@code field.method}). */
     private static final Pattern LOCAL_CALL = Pattern.compile(
             "(?<![.\\w$])([a-zA-Z_][\\w$]*)\\s*\\(");
-    private static final Pattern SQLSESSION = Pattern.compile(
-            "sqlSession\\.(?:selectList|selectOne|selectMap|insert|update|delete)\\s*\\(\\s*\"([^\"]+)\"");
+    /** {@code anySqlSession.selectList("ns.id")} — field name captured in group 1. */
+    private static final Pattern SQLSESSION_STMT = Pattern.compile(
+            "\\b([a-zA-Z_][\\w$]*)\\.(?:selectList|selectOne|selectMap|insert|update|delete)\\s*\\(\\s*\"([^\"]+)\"");
+    /**
+     * {@code sqlSession.getMapper(OrderClient.class).selectAll(}.
+     * Group 1 = session field, 2 = mapper type, 3 = method.
+     */
+    private static final Pattern GET_MAPPER_CALL = Pattern.compile(
+            "\\b([a-zA-Z_][\\w$]*)\\.getMapper\\s*\\(\\s*(?:[\\w.]+\\.)?([A-Z][\\w$]*)\\.class\\s*\\)\\s*\\.\\s*([a-zA-Z_][\\w$]*)\\s*\\(");
     private static final Pattern ANN_SQL = Pattern.compile(
             "@(Select|Insert|Update|Delete)\\s*\\(\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
     private static final Set<String> NON_CALL_NAMES = Set.of(
@@ -70,6 +77,10 @@ public final class JavaCallParser {
     public record Call(String field, String method, int line) {
     }
 
+    /** {@code sqlSession.getMapper(OrderClient.class).selectAll()} → type=OrderClient, method=selectAll. */
+    public record MapperRef(String type, String method) {
+    }
+
     public record MethodInfo(
             String name,
             /** Outline-style display label: {@code name(Type) : Return}. */
@@ -78,11 +89,13 @@ public final class JavaCallParser {
             boolean abstractOrInterface,
             List<Call> calls,
             List<String> sqlSessionKeys,
+            List<MapperRef> mapperRefs,
             String annotationSql,
             Crud annotationCrud
     ) {
         public MethodInfo {
             label = label == null || label.isBlank() ? name : label;
+            mapperRefs = mapperRefs == null ? List.of() : List.copyOf(mapperRefs);
         }
     }
 
@@ -212,11 +225,11 @@ public final class JavaCallParser {
                     NodeId target = layers.isDaoType(type)
                             ? JakartaModel.daoId(type, call.method())
                             : JakartaModel.serviceId(layers.serviceKey(type), call.method());
+                    // Call-site stub: no location — definition (Service/DAO/XML) owns the jump target.
                     if (layers.isDaoType(type)) {
-                        model.put(new Node(target, type, call.method(), "", new Location(file, call.line())));
+                        model.put(new Node(target, type, call.method(), "", null));
                     } else {
-                        model.put(new Node(target, layers.serviceKey(type), call.method(), "",
-                                new Location(file, call.line())));
+                        model.put(new Node(target, layers.serviceKey(type), call.method(), "", null));
                     }
                     model.link(classId, target);
                 }
@@ -260,28 +273,59 @@ public final class JavaCallParser {
                     continue;
                 }
                 NodeId daoId = JakartaModel.daoId(type, call.method());
-                model.put(new Node(daoId, type, call.method(), "", new Location(file, call.line())));
+                // Call-site stub: no location — Mapper/DAO definition or XML owns the jump target.
+                model.put(new Node(daoId, type, call.method(), "", null));
                 model.link(serviceId, daoId);
             }
             for (String key : method.sqlSessionKeys()) {
-                linkSqlSession(model, serviceId, key, file, method.line());
+                linkSqlSession(model, serviceId, key);
             }
         }
     }
 
     private static void contributeDao(JakartaModel model, TypeInfo info, Path file) {
+        JakartaLayerConfig layers = info.layers();
+        String daoName = daoDisplayName(info);
         for (MethodInfo method : info.methods()) {
-            NodeId daoId = JakartaModel.daoId(info.simpleName(), method.name());
+            if (isAccessor(method.name())) {
+                continue;
+            }
+            NodeId daoId = JakartaModel.daoId(daoName, method.name());
             String sql = method.annotationSql() == null ? "" : compact(method.annotationSql(), 120);
-            model.put(new Node(daoId, info.simpleName(), method.label(), sql, new Location(file, method.line())));
+            // Force so a prior Service/Bean call stub cannot keep a wrong jump location.
+            model.putForce(new Node(daoId, daoName, method.label(), sql, new Location(file, method.line())));
+            if (!daoName.equals(info.simpleName())) {
+                model.alias(JakartaModel.daoId(info.simpleName(), method.name()), daoId);
+            }
+            for (String iface : info.interfaces()) {
+                if (layers.isDaoType(iface) && !iface.equals(daoName)) {
+                    model.alias(JakartaModel.daoId(iface, method.name()), daoId);
+                }
+            }
+            // DaoImpl → injected Client field (if any).
+            for (Call call : method.calls()) {
+                if (SELF.equals(call.field())) {
+                    continue;
+                }
+                String type = typeOf(info, call.field());
+                if (type == null || !layers.isDaoType(type)) {
+                    continue;
+                }
+                linkDaoToMapper(model, daoId, type, call.method());
+            }
+            // DaoImpl → sqlSession.getMapper(XxxClient.class).method(...)
+            for (MapperRef ref : method.mapperRefs()) {
+                linkDaoToMapper(model, daoId, ref.type(), ref.method());
+            }
             for (String key : method.sqlSessionKeys()) {
                 String stmt = key.contains(".") ? key.substring(key.lastIndexOf('.') + 1) : key;
                 String type = key.contains(".")
                         ? simpleName(key.substring(0, key.lastIndexOf('.')))
-                        : info.simpleName();
+                        : daoName;
                 NodeId xmlId = JakartaModel.daoId(type, stmt);
                 if (!xmlId.equals(daoId)) {
                     model.alias(daoId, xmlId);
+                    model.link(daoId, xmlId);
                 }
             }
             if (method.annotationSql() != null && !method.annotationSql().isBlank()) {
@@ -296,14 +340,59 @@ public final class JavaCallParser {
         }
     }
 
-    private static void linkSqlSession(JakartaModel model, NodeId from, String key, Path file, int line) {
+    /**
+     * Display/key name for a DAO type: {@code OrderDaoImpl} → {@code OrderDao} when it implements
+     * a DAO interface (or by stripping a trailing {@code Impl}).
+     */
+    private static String daoDisplayName(TypeInfo info) {
+        JakartaLayerConfig layers = info.layers();
+        for (String iface : info.interfaces()) {
+            if (layers.isDaoType(iface) && !iface.endsWith("Client")) {
+                return iface;
+            }
+        }
+        for (String iface : info.interfaces()) {
+            if (layers.isDaoType(iface)) {
+                return iface;
+            }
+        }
+        String name = info.simpleName();
+        if (name.endsWith("Impl") && name.length() > 4) {
+            String stripped = name.substring(0, name.length() - 4);
+            if (layers.isDaoType(stripped)) {
+                return stripped;
+            }
+        }
+        return name;
+    }
+
+    private static void linkDaoToMapper(JakartaModel model, NodeId from, String mapperType, String mapperMethod) {
+        if (mapperType == null || mapperType.isBlank() || mapperMethod == null || mapperMethod.isBlank()) {
+            return;
+        }
+        NodeId target = JakartaModel.daoId(mapperType, mapperMethod);
+        model.put(new Node(target, mapperType, mapperMethod, "", null));
+        model.alias(from, target);
+        model.link(from, target);
+    }
+
+    private static void linkSqlSession(JakartaModel model, NodeId from, String key) {
         String stmt = key.contains(".") ? key.substring(key.lastIndexOf('.') + 1) : key;
         String type = key.contains(".")
                 ? simpleName(key.substring(0, key.lastIndexOf('.')))
                 : stmt;
         NodeId daoId = JakartaModel.daoId(type, stmt);
-        model.put(new Node(daoId, type, stmt, "", new Location(file, line)));
+        // Call-site stub from sqlSession.*("namespace.id") — definition/XML owns the jump target.
+        model.put(new Node(daoId, type, stmt, "", null));
         model.link(from, daoId);
+    }
+
+    private static boolean isSqlSessionField(Map<String, String> fieldTypes, String field) {
+        if (field == null || fieldTypes == null) {
+            return false;
+        }
+        String type = fieldTypes.get(field);
+        return type != null && (type.equals("SqlSession") || type.endsWith("SqlSession"));
     }
 
     private static List<MethodInfo> parseMethods(
@@ -321,6 +410,7 @@ public final class JavaCallParser {
                 int bodyStartInCode,
                 String body,
                 List<String> sqlKeys,
+                List<MapperRef> mapperRefs,
                 String annotationSql,
                 Crud annotationCrud
         ) {
@@ -353,11 +443,20 @@ public final class JavaCallParser {
                 }
             }
             List<String> sqlKeys = new ArrayList<>();
+            List<MapperRef> mapperRefs = new ArrayList<>();
             int bodyEnd = noBody ? m.end() : matchingBrace(code, start - 1);
             String region = sourceRegion(source, m.start(), bodyEnd);
-            Matcher ssReal = SQLSESSION.matcher(region);
+            Matcher ssReal = SQLSESSION_STMT.matcher(region);
             while (ssReal.find()) {
-                sqlKeys.add(ssReal.group(1));
+                if (isSqlSessionField(fieldTypes, ssReal.group(1))) {
+                    sqlKeys.add(ssReal.group(2));
+                }
+            }
+            Matcher gm = GET_MAPPER_CALL.matcher(region);
+            while (gm.find()) {
+                if (isSqlSessionField(fieldTypes, gm.group(1))) {
+                    mapperRefs.add(new MapperRef(gm.group(2), gm.group(3)));
+                }
             }
             String annSql = null;
             Crud annCrud = null;
@@ -378,7 +477,8 @@ public final class JavaCallParser {
             }
             String label = JavaOutlineParser.formatMethodLabel(name, params, returnType, constructor);
             raws.add(new RawMethod(
-                    name, label, line, isInterface || noBody, constructor, start, body, sqlKeys, annSql, annCrud));
+                    name, label, line, isInterface || noBody, constructor, start, body,
+                    sqlKeys, mapperRefs, annSql, annCrud));
         }
 
         Set<String> localMethods = new HashSet<>();
@@ -394,7 +494,7 @@ public final class JavaCallParser {
                     fieldTypes, localMethods);
             methods.add(new MethodInfo(
                     raw.name, raw.label, raw.line, raw.abstractOrInterface, calls,
-                    raw.sqlKeys, raw.annotationSql, raw.annotationCrud));
+                    raw.sqlKeys, raw.mapperRefs, raw.annotationSql, raw.annotationCrud));
         }
         return methods;
     }

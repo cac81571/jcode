@@ -140,14 +140,15 @@ Default suffixes:
 | Bean | `Bean` |
 | Service | `Service` |
 | Service impl | `ServiceImpl` |
-| DAO | `Mapper`, `Dao`, `DAO`, `Repository` |
+| DAO | `Mapper`, `Dao`, `DAO`, `DaoImpl`, `Repository`, `Client` |
 
 ### Call detection
 
 - Via injected fields: `@Inject` / `@EJB` / `@ManagedProperty`, and `@Inject` constructor parameters
 - Same class: `method()` / `this.method()` (non-accessor methods that exist on the same type; superclass methods and `get`/`set`/`is` are excluded)
 - Pseudo-calls inside comments and string literals are ignored
-- MyBatis: annotation SQL (`@Select`, etc.), mapper XML, and `sqlSession.*(namespace.id)` link DAO / Table
+- MyBatis: annotation SQL (`@Select`, etc.), mapper XML (`*Mapper.xml`, `*Dao.xml`, `*SqlClient.xml`, `*Client.xml`), `sqlSession.*(namespace.id)`, and `sqlSession.getMapper(XxxClient.class).method(...)` link DAO / Table
+- Dao + Client pattern: `*Dao` / `*DaoImpl` (+ injected `SqlSession`) / `*Client` / `*SqlClient.xml`
 - Table CRUD is inferred from SQL (C/R/U/D)
 
 ### Config keys
@@ -157,7 +158,7 @@ Default suffixes:
 | `bean.suffixes` | Treated as Bean | `Bean` |
 | `service.suffixes` | Treated as Service | `Service` |
 | `serviceImpl.suffixes` | Treated as Service impl | `ServiceImpl` |
-| `dao.suffixes` | Treated as DAO | `Mapper,Dao,DAO,Repository` |
+| `dao.suffixes` | Treated as DAO | `Mapper,Dao,DAO,DaoImpl,Repository,Client` |
 
 Paths (UTF-8): project `.jcode/jakartaee.properties`, then user `~/.jcode/jakartaee.properties`, then the defaults above. Project keys override user keys; omitted keys fall through.
 

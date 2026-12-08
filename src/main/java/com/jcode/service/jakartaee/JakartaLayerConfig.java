@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * bean.suffixes=Bean
  * service.suffixes=Service
  * serviceImpl.suffixes=ServiceImpl
- * dao.suffixes=Mapper,Dao,DAO,Repository
+ * dao.suffixes=Mapper,Dao,DAO,DaoImpl,Repository,Client
  * </pre>
  *
  * <p>Each file may omit keys (fall through to the next layer) or set a blank value (clear the list).
@@ -45,7 +45,7 @@ public final class JakartaLayerConfig {
             List.of("Bean"),
             List.of("Service"),
             List.of("ServiceImpl"),
-            List.of("Mapper", "Dao", "DAO", "Repository")
+            List.of("Mapper", "Dao", "DAO", "DaoImpl", "Repository", "Client")
     );
 
     private static final ConcurrentHashMap<CacheKey, CacheEntry> CACHE = new ConcurrentHashMap<>();

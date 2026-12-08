@@ -80,4 +80,54 @@ class JakartaModelTest {
         assertNotNull(service);
         assertEquals(serviceFile, service.location().file());
     }
+
+    @Test
+    void contributeServiceThenDaoJumpsToDaoFile() {
+        Path serviceFile = Path.of("src/OrderService.java");
+        Path daoFile = Path.of("src/OrderMapper.java");
+
+        String serviceSource = """
+                package com.example.service;
+                import jakarta.inject.Inject;
+                public class OrderService {
+                    @Inject
+                    private OrderMapper orderMapper;
+                    public void findOrders() {
+                        orderMapper.selectAll();
+                    }
+                }
+                """;
+        String daoSource = """
+                package com.example.dao;
+                public interface OrderMapper {
+                    java.util.List<?> selectAll();
+                }
+                """;
+
+        JakartaModel model = new JakartaModel();
+        JavaCallParser.contribute(model, JavaCallParser.parse(serviceFile, serviceSource));
+        JavaCallParser.contribute(model, JavaCallParser.parse(daoFile, daoSource));
+
+        Node dao = model.get(JakartaModel.daoId("OrderMapper", "selectAll"));
+        assertNotNull(dao);
+        assertEquals(daoFile, dao.location().file());
+    }
+
+    @Test
+    void mapperXmlLocationWinsOverServiceCallStub() {
+        Path serviceFile = Path.of("OrderService.java");
+        Path xmlFile = Path.of("OrderMapper.xml");
+        NodeId id = JakartaModel.daoId("OrderMapper", "selectAll");
+
+        JakartaModel model = new JakartaModel();
+        // Service call stub used to pin location to the Service file (same bare method name).
+        model.put(new Node(id, "OrderMapper", "selectAll", "", new Location(serviceFile, 20)));
+        // Mapper XML definition: same method name, but fills SQL.
+        model.put(new Node(id, "OrderMapper", "selectAll", "SELECT * FROM orders", new Location(xmlFile, 5)));
+
+        Node dao = model.get(id);
+        assertNotNull(dao);
+        assertEquals(xmlFile, dao.location().file());
+        assertEquals(5, dao.location().line());
+    }
 }
