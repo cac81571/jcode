@@ -84,16 +84,17 @@ public final class JakartaModel {
             nodes.put(node.id(), node);
             return;
         }
-        // Keep the richer SQL/snippet; prefer Outline-style method labels over bare names;
-        // prefer a later location when the previous had none.
-        String col2 = preferMethodLabel(previous.col2(), node.col2());
+        // Keep the richer SQL/snippet; prefer Outline-style method labels over bare names.
+        // When the label upgrades (call-site stub → definition), take the definition's
+        // location so Service/DAO rows jump to their own file, not the Bean call site.
+        String previousCol2 = previous.col2();
+        String col2 = preferMethodLabel(previousCol2, node.col2());
         String col3 = !previous.col3().isBlank() ? previous.col3() : node.col3();
-        Location loc = previous.location() != null && previous.location().file() != null
-                ? previous.location()
-                : node.location();
+        boolean labelUpgraded = !col2.equals(previousCol2) && col2.equals(nullToEmpty(node.col2()));
+        Location loc = preferLocation(previous.location(), node.location(), labelUpgraded);
         if ((previous.col3().isBlank() && !node.col3().isBlank())
                 || (previous.location() == null || previous.location().file() == null)
-                || !col2.equals(previous.col2())) {
+                || !col2.equals(previousCol2)) {
             nodes.put(node.id(), new Node(node.id(), previous.col1(), col2, col3, loc != null ? loc : node.location()));
             return;
         }
@@ -117,6 +118,22 @@ public final class JakartaModel {
             return previous;
         }
         return previous;
+    }
+
+    /**
+     * Prefer a non-null file location. When a call-site stub is upgraded to a definition
+     * ({@code labelUpgraded}), the new location wins so jumps land on the defining type.
+     */
+    private static Location preferLocation(Location previous, Location next, boolean labelUpgraded) {
+        boolean previousHasFile = previous != null && previous.file() != null;
+        boolean nextHasFile = next != null && next.file() != null;
+        if (!previousHasFile) {
+            return next;
+        }
+        if (!nextHasFile) {
+            return previous;
+        }
+        return labelUpgraded ? next : previous;
     }
 
     /** Replaces an existing node (used when an Impl should own the Service method location). */
