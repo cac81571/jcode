@@ -828,35 +828,50 @@ public final class MainFrame extends JFrame {
         return activityBar.getSelectedComponent() == fileTree;
     }
 
-    /** Outline only while Explorer is selected. History stays if it was opened. */
+    /** FileFilter / Java / JakartaEE: shown for Explorer and Search. */
+    private boolean rightSideTabsOpen() {
+        return explorerOpen() || searchOpen();
+    }
+
+    /** Right tabs while Explorer or Search is selected. History stays if it was opened. */
     private void applyRightPane() {
         if (editorSplit == null) {
             return;
         }
-        boolean showOutline = explorerOpen();
-        if (!showOutline && !fileHistoryVisible) {
+        boolean showRightTabs = rightSideTabsOpen();
+        if (!showRightTabs && !fileHistoryVisible) {
             editorSplit.setRightComponent(null);
             editorSplit.setDividerSize(0);
             editorSplit.setDividerLocation(1.0);
             return;
         }
         editorSplit.setDividerSize(6);
-        if (showOutline && fileHistoryVisible) {
+        if (showRightTabs && fileHistoryVisible) {
             sideSplit.setTopComponent(rightSideTabs);
             sideSplit.setBottomComponent(fileHistoryPanel);
             sideSplit.setDividerSize(6);
             editorSplit.setResizeWeight(2.0 / 3.0);
             editorSplit.setRightComponent(sideSplit);
             javax.swing.SwingUtilities.invokeLater(() -> {
-                applyExplorerColumnRatios();
+                if (explorerOpen()) {
+                    applyExplorerColumnRatios();
+                } else {
+                    balanceOutlineSplit();
+                }
                 balanceFileHistorySplit();
             });
             return;
         }
-        if (showOutline) {
+        if (showRightTabs) {
             editorSplit.setResizeWeight(2.0 / 3.0);
             editorSplit.setRightComponent(rightSideTabs);
-            javax.swing.SwingUtilities.invokeLater(this::applyExplorerColumnRatios);
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                if (explorerOpen()) {
+                    applyExplorerColumnRatios();
+                } else {
+                    balanceOutlineSplit();
+                }
+            });
             return;
         }
         editorSplit.setResizeWeight(1.0);
@@ -873,8 +888,8 @@ public final class MainFrame extends JFrame {
             javax.swing.SwingUtilities.invokeLater(this::balanceOutlineSplit);
             return;
         }
-        if (explorerOpen()) {
-            // Right pane is editor+outline = 3 parts; outline is 1 of those.
+        if (rightSideTabsOpen()) {
+            // Right pane is editor+tabs = 3 parts; tabs are 1 of those.
             editorSplit.setDividerLocation(2.0 / 3.0);
             return;
         }
