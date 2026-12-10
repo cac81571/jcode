@@ -47,6 +47,7 @@ public final class EditorTabManager {
     };
 
     public EditorTabManager() {
+        tabs.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
         tabs.addChangeListener(e -> {
             CodeEditorPane active = getActiveEditor();
             if (active != null) {
