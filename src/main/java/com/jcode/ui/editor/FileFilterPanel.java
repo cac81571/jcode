@@ -61,7 +61,7 @@ public final class FileFilterPanel extends JPanel {
     private final DefaultComboBoxModel<String> filterHistory = new DefaultComboBoxModel<>();
     private final JComboBox<String> filterField = new JComboBox<>(filterHistory);
     private final JSpinner contextSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 20, 1));
-    private final JCheckBox showMethod = new JCheckBox("Method", true);
+    private final JCheckBox showMethod = new JCheckBox("Method", false);
     private final Model model = new Model();
     private final JTable table = new JTable(model);
 
@@ -424,7 +424,7 @@ public final class FileFilterPanel extends JPanel {
 
     private static final class Model extends AbstractTableModel {
         private List<Row> rows = List.of();
-        private boolean showMethod = true;
+        private boolean showMethod = false;
 
         void setShowMethod(boolean showMethod) {
             if (this.showMethod == showMethod) {
