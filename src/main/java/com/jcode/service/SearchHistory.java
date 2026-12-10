@@ -25,7 +25,8 @@ public final class SearchHistory {
         EXPLORER_FILESET_FILTER("explorer.fileset.filter"),
         EXPLORER_FILE_PROJECT("explorer.file.project"),
         QUICK_OPEN_PROJECT("quickopen.project"),
-        SEARCH_PROJECT("search.project");
+        SEARCH_PROJECT("search.project"),
+        FILE_FILTER("filefilter.query");
 
         private final String key;
 
