@@ -15,9 +15,11 @@ public final class JavaOutlineParser {
         TYPE, FIELD, METHOD, CONSTRUCTOR
     }
 
-    public record Symbol(Kind kind, String label, String annotations, int line, List<Symbol> children) {
+    public record Symbol(
+            Kind kind, String label, String access, String annotations, int line, List<Symbol> children) {
         public Symbol {
             label = label == null ? "" : label;
+            access = access == null ? "" : access;
             annotations = annotations == null ? "" : annotations;
             children = children == null ? List.of() : List.copyOf(children);
         }
@@ -121,6 +123,7 @@ public final class JavaOutlineParser {
 
     private static final class TypeFrame {
         final String name;
+        final String access;
         final String annotations;
         final boolean isEnum;
         final int bodyDepth;
@@ -128,8 +131,9 @@ public final class JavaOutlineParser {
         final int line;
         TypeFrame parent;
 
-        TypeFrame(String name, String annotations, boolean isEnum, int bodyDepth, int line) {
+        TypeFrame(String name, String access, String annotations, boolean isEnum, int bodyDepth, int line) {
             this.name = name;
+            this.access = access == null ? "" : access;
             this.annotations = annotations == null ? "" : annotations;
             this.isEnum = isEnum;
             this.bodyDepth = bodyDepth;
@@ -137,7 +141,7 @@ public final class JavaOutlineParser {
         }
 
         Symbol toSymbol() {
-            return new Symbol(Kind.TYPE, name, annotations, line, children);
+            return new Symbol(Kind.TYPE, name, access, annotations, line, children);
         }
     }
 
@@ -299,7 +303,12 @@ public final class JavaOutlineParser {
                 boolean isEnum = header.matches("(?s).*\\benum\\s+" + Pattern.quote(name) + "\\b.*");
                 AnnotationParts parts = splitAnnotations(header);
                 TypeFrame frame = new TypeFrame(
-                        name, parts.display(), isEnum, depth + 1, lineAt(type.start(1)));
+                        name,
+                        accessModifierForType(header),
+                        parts.display(),
+                        isEnum,
+                        depth + 1,
+                        lineAt(type.start(1)));
                 frame.parent = currentType();
                 stack.add(frame);
                 return;
@@ -424,7 +433,12 @@ public final class JavaOutlineParser {
                 label = label + " : " + shortType(parts[0]);
             }
             owner.children.add(new Symbol(
-                    ctor ? Kind.CONSTRUCTOR : Kind.METHOD, label, ann.display(), atLine, List.of()));
+                    ctor ? Kind.CONSTRUCTOR : Kind.METHOD,
+                    label,
+                    accessModifier(cleaned),
+                    ann.display(),
+                    atLine,
+                    List.of()));
         }
 
         private void addFieldLike(boolean enumConst) {
@@ -437,9 +451,15 @@ public final class JavaOutlineParser {
             if (cleaned.isEmpty() || cleaned.startsWith("import ") || cleaned.startsWith("package ")) {
                 return;
             }
+            String access = accessModifier(cleaned);
             if (enumConst || (owner.isEnum && !cleaned.contains("(") && cleaned.matches("[A-Z_][A-Z0-9_]*"))) {
                 owner.children.add(new Symbol(
-                        Kind.FIELD, cleaned + " : enum", ann.display(), lineOfToken(cleaned), List.of()));
+                        Kind.FIELD,
+                        cleaned + " : enum",
+                        access,
+                        ann.display(),
+                        lineOfToken(cleaned),
+                        List.of()));
                 return;
             }
             String noInit = cleaned.split("=", 2)[0].trim();
@@ -456,7 +476,12 @@ public final class JavaOutlineParser {
                 int bracket = trimmed.indexOf('[');
                 String shown = bracket >= 0 ? trimmed.substring(0, bracket) : trimmed;
                 owner.children.add(new Symbol(
-                        Kind.FIELD, shown + " : " + type, ann.display(), lineOfToken(shown), List.of()));
+                        Kind.FIELD,
+                        shown + " : " + type,
+                        access,
+                        ann.display(),
+                        lineOfToken(shown),
+                        List.of()));
             }
         }
 
@@ -571,6 +596,47 @@ public final class JavaOutlineParser {
         int dot = namePart.lastIndexOf('.');
         String simple = dot < 0 ? namePart : namePart.substring(dot + 1);
         return paren < 0 ? "@" + simple : "@" + simple + a.substring(paren);
+    }
+
+    /**
+     * Leading {@code public} / {@code protected} / {@code private}, or empty for package-private.
+     */
+    static String accessModifier(String declaration) {
+        if (declaration == null || declaration.isBlank()) {
+            return "";
+        }
+        for (String token : declaration.trim().split("\\s+")) {
+            if (token.equals("public") || token.equals("protected") || token.equals("private")) {
+                return token;
+            }
+            if (!isModifierKeyword(token)) {
+                break;
+            }
+        }
+        return "";
+    }
+
+    /**
+     * Access modifier immediately before {@code class}/{@code interface}/{@code enum}/{@code record}.
+     * Type headers may still contain {@code package}/{@code import} text in the scan buffer.
+     */
+    static String accessModifierForType(String declaration) {
+        if (declaration == null || declaration.isBlank()) {
+            return "";
+        }
+        Matcher m = Pattern.compile(
+                "\\b(public|protected|private)(?:\\s+(?:static|final|abstract|sealed|non-sealed))*\\s+"
+                        + "(?:class|interface|enum|record)\\b").matcher(declaration);
+        return m.find() ? m.group(1) : "";
+    }
+
+    private static boolean isModifierKeyword(String token) {
+        return switch (token) {
+            case "public", "protected", "private", "static", "final", "abstract",
+                 "synchronized", "native", "default", "strictfp", "transient", "volatile",
+                 "sealed", "non-sealed" -> true;
+            default -> false;
+        };
     }
 
     /** @return [type, name] or null */

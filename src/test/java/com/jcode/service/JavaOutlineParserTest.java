@@ -32,6 +32,7 @@ class JavaOutlineParserTest {
         assertEquals(1, roots.size());
         Symbol type = roots.getFirst();
         assertEquals("OrderMapper", type.label());
+        assertEquals("public", type.access());
 
         List<String> methods = type.children().stream()
                 .filter(s -> s.kind() == Kind.METHOD)
@@ -88,6 +89,7 @@ class JavaOutlineParserTest {
                 """;
         Symbol type = JavaOutlineParser.parse(source).getFirst();
         assertEquals("OrderBean", type.label());
+        assertEquals("public", type.access());
         assertEquals("@Named(\"orderBean\")", type.annotations());
 
         Symbol field = type.children().stream()
@@ -95,6 +97,7 @@ class JavaOutlineParserTest {
                 .findFirst()
                 .orElseThrow();
         assertTrue(field.label().startsWith("orderService"), field.label());
+        assertEquals("private", field.access());
         assertEquals("@Inject", field.annotations());
 
         Symbol method = type.children().stream()
@@ -102,7 +105,45 @@ class JavaOutlineParserTest {
                 .findFirst()
                 .orElseThrow();
         assertEquals("search() : String", method.label());
+        assertEquals("public", method.access());
         assertEquals("@Override", method.annotations());
+    }
+
+    @Test
+    void accessModifiersCoverPublicProtectedPrivateAndPackage() {
+        String source = """
+                class Pack {
+                    public int a;
+                    protected int b;
+                    private int c;
+                    int d;
+
+                    public void pub() {}
+                    protected void prot() {}
+                    private void priv() {}
+                    void pack() {}
+                }
+                """;
+        Symbol type = JavaOutlineParser.parse(source).getFirst();
+        assertEquals("", type.access());
+
+        assertEquals("public", accessOf(type, Kind.FIELD, "a"));
+        assertEquals("protected", accessOf(type, Kind.FIELD, "b"));
+        assertEquals("private", accessOf(type, Kind.FIELD, "c"));
+        assertEquals("", accessOf(type, Kind.FIELD, "d"));
+
+        assertEquals("public", accessOf(type, Kind.METHOD, "pub"));
+        assertEquals("protected", accessOf(type, Kind.METHOD, "prot"));
+        assertEquals("private", accessOf(type, Kind.METHOD, "priv"));
+        assertEquals("", accessOf(type, Kind.METHOD, "pack"));
+    }
+
+    private static String accessOf(Symbol type, Kind kind, String namePrefix) {
+        return type.children().stream()
+                .filter(s -> s.kind() == kind && s.label().startsWith(namePrefix))
+                .map(Symbol::access)
+                .findFirst()
+                .orElseThrow();
     }
 
     @Test

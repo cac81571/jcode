@@ -295,6 +295,7 @@ public final class JavaOutlinePanel extends JPanel {
             table.setIntercellSpacing(new Dimension(0, 0));
             table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
             table.getColumnModel().getColumn(0).setMaxWidth(72);
+            table.getColumnModel().getColumn(1).setMaxWidth(88);
             DefaultTableCellRenderer center = new DefaultTableCellRenderer();
             center.setHorizontalAlignment(SwingConstants.RIGHT);
             table.getColumnModel().getColumn(0).setCellRenderer(center);
@@ -391,14 +392,15 @@ public final class JavaOutlinePanel extends JPanel {
 
         @Override
         public int getColumnCount() {
-            return 3;
+            return 4;
         }
 
         @Override
         public String getColumnName(int column) {
             return switch (column) {
                 case 0 -> "Line";
-                case 1 -> nameHeader;
+                case 1 -> "Access";
+                case 2 -> nameHeader;
                 default -> "Annotation";
             };
         }
@@ -413,7 +415,8 @@ public final class JavaOutlinePanel extends JPanel {
             Symbol symbol = rows.get(rowIndex);
             return switch (columnIndex) {
                 case 0 -> symbol.line();
-                case 1 -> symbol.label();
+                case 1 -> symbol.access();
+                case 2 -> symbol.label();
                 default -> symbol.annotations();
             };
         }
