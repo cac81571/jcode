@@ -291,9 +291,13 @@ public final class JavaCallParser {
                 continue;
             }
             NodeId daoId = JakartaModel.daoId(daoName, method.name());
-            String sql = method.annotationSql() == null ? "" : compact(method.annotationSql(), 120);
+            String fullSql = method.annotationSql() == null ? "" : method.annotationSql().trim();
+            String preview = fullSql.isBlank() ? "" : compact(fullSql, 120);
+            Location javaLoc = new Location(file, method.line());
             // Force so a prior Service/Bean call stub cannot keep a wrong jump location.
-            model.putForce(new Node(daoId, daoName, method.label(), sql, new Location(file, method.line())));
+            // When XML already owns SQL, putForce keeps that jump target and records javaLoc.
+            model.putForce(new Node(
+                    daoId, daoName, method.label(), preview, javaLoc, fullSql, javaLoc));
             if (!daoName.equals(info.simpleName())) {
                 model.alias(JakartaModel.daoId(info.simpleName(), method.name()), daoId);
             }
@@ -337,6 +341,8 @@ public final class JavaCallParser {
                     model.link(daoId, tableId);
                 }
             }
+            // After aliases (e.g. Dao → Client/XML), keep the Java jump on the resolved node.
+            model.setJavaLocation(daoId, javaLoc);
         }
     }
 

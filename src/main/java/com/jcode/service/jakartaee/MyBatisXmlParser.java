@@ -27,9 +27,6 @@ public final class MyBatisXmlParser {
             "(?is)<(select|insert|update|delete)\\b([^>]*)>(.*?)</\\1>");
     private static final Pattern ATTR_ID = Pattern.compile(
             "(?is)\\bid\\s*=\\s*[\"']([^\"']+)[\"']");
-    private static final Pattern INCLUDE = Pattern.compile(
-            "(?is)<include\\b[^>]*\\brefid\\s*=\\s*[\"']([^\"']+)[\"'][^>]*/?>");
-    private static final Pattern CDATA = Pattern.compile("(?is)<!\\[CDATA\\[(.*?)]]>");
 
     public record Statement(
             String namespace,
@@ -62,8 +59,9 @@ public final class MyBatisXmlParser {
         Map<String, String> fragments = new LinkedHashMap<>();
         Matcher frag = SQL_FRAG.matcher(cleaned);
         while (frag.find()) {
-            fragments.put(frag.group(1), unwrapCdata(frag.group(2)));
+            fragments.put(frag.group(1), frag.group(2));
         }
+        SqlRender.FragmentResolver resolve = SqlRender.localResolver(fragments, namespace);
 
         Matcher st = STATEMENT.matcher(cleaned);
         while (st.find()) {
@@ -74,15 +72,15 @@ public final class MyBatisXmlParser {
                 continue;
             }
             String id = idMatch.group(1).trim();
-            String body = unwrapCdata(st.group(3));
-            String sql = expandIncludes(body, fragments);
+            String sql = SqlRender.render(st.group(3), namespace, resolve);
             Crud crud = SqlTableExtractor.crudFromTag(tag);
             Map<String, Crud> tableCruds = SqlTableExtractor.tableCruds(sql);
             Set<String> tables = tableCruds.keySet();
             int line = lineAt(cleaned, st.start());
-            String sqlPreview = compact(sql, 120);
+            String sqlPreview = SqlRender.oneLine(sql, 120);
             NodeId daoId = JakartaModel.daoId(simple, id);
-            Node daoNode = new Node(daoId, simple, id, sqlPreview, new Location(file, line));
+            Node daoNode = new Node(
+                    daoId, simple, id, sqlPreview, new Location(file, line), sql, null);
             List<Node> tableNodes = new ArrayList<>();
             for (Map.Entry<String, Crud> entry : tableCruds.entrySet()) {
                 Crud tableCrud = entry.getValue();
@@ -99,51 +97,9 @@ public final class MyBatisXmlParser {
         return out;
     }
 
-    private static String expandIncludes(String body, Map<String, String> fragments) {
-        String current = body;
-        for (int i = 0; i < 8; i++) {
-            Matcher m = INCLUDE.matcher(current);
-            if (!m.find()) {
-                break;
-            }
-            StringBuffer sb = new StringBuffer();
-            m.reset();
-            while (m.find()) {
-                String ref = m.group(1);
-                String local = ref.contains(".") ? ref.substring(ref.lastIndexOf('.') + 1) : ref;
-                String repl = fragments.getOrDefault(local, fragments.getOrDefault(ref, " "));
-                m.appendReplacement(sb, Matcher.quoteReplacement(repl));
-            }
-            m.appendTail(sb);
-            current = sb.toString();
-        }
-        return current;
-    }
-
-    private static String unwrapCdata(String body) {
-        if (body == null) {
-            return "";
-        }
-        Matcher m = CDATA.matcher(body);
-        StringBuffer sb = new StringBuffer();
-        while (m.find()) {
-            m.appendReplacement(sb, Matcher.quoteReplacement(m.group(1)));
-        }
-        m.appendTail(sb);
-        return sb.toString();
-    }
-
     private static String simpleName(String fqcn) {
         int dot = fqcn.lastIndexOf('.');
         return dot < 0 ? fqcn : fqcn.substring(dot + 1);
-    }
-
-    private static String compact(String sql, int max) {
-        String one = sql.replaceAll("\\s+", " ").trim();
-        if (one.length() <= max) {
-            return one;
-        }
-        return one.substring(0, max - 1) + "…";
     }
 
     private static int lineAt(String text, int index) {

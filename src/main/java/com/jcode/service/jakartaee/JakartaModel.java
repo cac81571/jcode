@@ -43,23 +43,41 @@ public final class JakartaModel {
      * Display row for one symbol.
      *
      * <p>col1/col2/col3 map to the layer columns (file/class/table, action/method/crud, button/sql).
+     * {@code sql} is the full assembled statement when known; {@code javaLocation} is the
+     * Mapper/DAO Java method (when SQL lives in XML).
      */
     public record Node(
             NodeId id,
             String col1,
             String col2,
             String col3,
-            Location location
+            Location location,
+            String sql,
+            Location javaLocation
     ) {
+        public Node(NodeId id, String col1, String col2, String col3, Location location) {
+            this(id, col1, col2, col3, location, "", null);
+        }
+
         public Node {
             Objects.requireNonNull(id, "id");
             col1 = col1 == null ? "" : col1;
             col2 = col2 == null ? "" : col2;
             col3 = col3 == null ? "" : col3;
+            sql = sql == null ? "" : sql;
         }
 
         public Layer layer() {
             return id.layer();
+        }
+
+        /** Full assembled SQL, falling back to the table preview column. */
+        public String assembledSql() {
+            return !sql.isBlank() ? sql : col3;
+        }
+
+        public boolean hasSql() {
+            return !assembledSql().isBlank();
         }
     }
 
@@ -90,17 +108,28 @@ public final class JakartaModel {
         String previousCol2 = previous.col2();
         String col2 = preferMethodLabel(previousCol2, node.col2());
         String col3 = !previous.col3().isBlank() ? previous.col3() : node.col3();
+        String sql = preferSql(previous.sql(), node.sql());
+        Location javaLoc = preferNonNullLocation(previous.javaLocation(), node.javaLocation());
         boolean labelUpgraded = !col2.equals(previousCol2) && col2.equals(nullToEmpty(node.col2()));
-        boolean sqlUpgraded = previous.col3().isBlank() && !nullToEmpty(node.col3()).isBlank();
+        boolean sqlUpgraded = (previous.col3().isBlank() && !nullToEmpty(node.col3()).isBlank())
+                || (previous.sql().isBlank() && sql != null && !sql.isBlank() && !sql.equals(previous.sql()));
         Location loc = preferLocation(previous.location(), node.location(), labelUpgraded || sqlUpgraded);
         if ((previous.col3().isBlank() && !node.col3().isBlank())
                 || (previous.location() == null || previous.location().file() == null)
-                || !col2.equals(previousCol2)) {
-            nodes.put(node.id(), new Node(node.id(), previous.col1(), col2, col3, loc != null ? loc : node.location()));
+                || !col2.equals(previousCol2)
+                || (sql != null && !sql.equals(previous.sql()))) {
+            nodes.put(node.id(), new Node(
+                    node.id(),
+                    previous.col1(),
+                    col2,
+                    col3,
+                    loc != null ? loc : node.location(),
+                    sql,
+                    javaLoc));
             return;
         }
         if (!node.col3().isBlank() && previous.col3().isBlank()) {
-            nodes.put(node.id(), new Node(previous.id(), previous.col1(), col2, node.col3(), loc));
+            nodes.put(node.id(), new Node(previous.id(), previous.col1(), col2, node.col3(), loc, sql, javaLoc));
         }
     }
 
@@ -137,7 +166,13 @@ public final class JakartaModel {
         return labelUpgraded ? next : previous;
     }
 
-    /** Replaces an existing node (used when an Impl should own the Service method location). */
+    /**
+     * Replaces an existing node (used when an Impl should own the Service method location).
+     *
+     * <p>When the forced node has no SQL of its own, keep a previous SQL-bearing location
+     * (typically mapper XML) so DAO rows still jump to the statement, and record the forced
+     * location as {@link Node#javaLocation()} when it points at a Java source.
+     */
     public void putForce(Node node) {
         if (node == null) {
             return;
@@ -148,7 +183,50 @@ public final class JakartaModel {
             return;
         }
         String col3 = !node.col3().isBlank() ? node.col3() : previous.col3();
-        nodes.put(node.id(), new Node(node.id(), node.col1(), node.col2(), col3, node.location()));
+        String sql = preferSql(node.sql(), previous.sql());
+        Location loc = node.location();
+        Location javaLoc = preferNonNullLocation(node.javaLocation(), previous.javaLocation());
+        boolean newHasSql = !node.sql().isBlank() || !node.col3().isBlank();
+        boolean prevHasSql = !previous.sql().isBlank() || !previous.col3().isBlank();
+        if (!newHasSql
+                && prevHasSql
+                && previous.location() != null
+                && previous.location().file() != null) {
+            loc = previous.location();
+            if (node.location() != null && node.location().file() != null) {
+                javaLoc = node.location();
+            }
+        } else if (newHasSql && loc != null && loc.file() != null && isJavaFile(loc.file())) {
+            javaLoc = preferNonNullLocation(loc, javaLoc);
+        }
+        nodes.put(node.id(), new Node(node.id(), node.col1(), node.col2(), col3, loc, sql, javaLoc));
+    }
+
+    private static String preferSql(String previous, String next) {
+        if (next != null && !next.isBlank()) {
+            if (previous == null || previous.isBlank() || next.length() >= previous.length()) {
+                return next;
+            }
+        }
+        return previous != null && !previous.isBlank() ? previous : nullToEmpty(next);
+    }
+
+    private static Location preferNonNullLocation(Location a, Location b) {
+        if (a != null && a.file() != null) {
+            return a;
+        }
+        if (b != null && b.file() != null) {
+            return b;
+        }
+        return a != null ? a : b;
+    }
+
+    private static boolean isJavaFile(Path file) {
+        if (file == null) {
+            return false;
+        }
+        String name = file.getFileName() == null ? "" : file.getFileName().toString();
+        return name.toLowerCase(java.util.Locale.ROOT).endsWith(".java");
     }
 
     public void alias(NodeId from, NodeId to) {
@@ -156,6 +234,29 @@ public final class JakartaModel {
             return;
         }
         aliases.put(from, to);
+    }
+
+    /** Attaches a Java method location onto the resolved node (does not change SQL jump target). */
+    public void setJavaLocation(NodeId id, Location javaLocation) {
+        if (id == null || javaLocation == null || javaLocation.file() == null) {
+            return;
+        }
+        NodeId resolved = resolve(id);
+        Node previous = nodes.get(resolved != null ? resolved : id);
+        if (previous == null) {
+            return;
+        }
+        if (previous.javaLocation() != null && previous.javaLocation().file() != null) {
+            return;
+        }
+        nodes.put(previous.id(), new Node(
+                previous.id(),
+                previous.col1(),
+                previous.col2(),
+                previous.col3(),
+                previous.location(),
+                previous.sql(),
+                javaLocation));
     }
 
     public void link(NodeId from, NodeId to) {

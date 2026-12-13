@@ -9,13 +9,18 @@ import com.jcode.ui.RowSelection;
 import com.jcode.ui.TableColumns;
 import com.jcode.ui.UiFonts;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
+import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.RowSorter;
 import javax.swing.SwingUtilities;
@@ -24,18 +29,27 @@ import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** Right-side Jakarta EE call graph: XHTML / Bean / Service / DAO / Table. */
 public final class JakartaEePanel extends JPanel {
 
     public record JumpTarget(Path file, int line) {
+    }
+
+    public record SqlView(String title, String sql) {
     }
 
     private final JLabel title = new JLabel("JakartaEE");
@@ -62,6 +76,8 @@ public final class JakartaEePanel extends JPanel {
     private boolean suppress;
     private Consumer<JumpTarget> onJump = t -> {
     };
+    private Consumer<SqlView> onShowSql = v -> {
+    };
     private Runnable onAnalyze = () -> {
     };
 
@@ -78,10 +94,17 @@ public final class JakartaEePanel extends JPanel {
         clearFilter.setEnabled(false);
         clearFilter.addActionListener(e -> clearFocus());
 
-        for (LayerTable layerTable : List.of(xhtml, bean, service, dao, table)) {
+        for (LayerTable layerTable : List.of(xhtml, bean, service, table)) {
             layerTable.onSelect(this::onRowSelected);
-            layerTable.onActivate(this::jumpTo);
+            layerTable.onActivate((node, col) -> jumpTo(node));
         }
+        dao.onSelect(this::onRowSelected);
+        dao.onActivate(this::jumpDao);
+        xhtml.installCopySupport(this::onTsvCopied, null);
+        bean.installCopySupport(this::onTsvCopied, null);
+        service.installCopySupport(this::onTsvCopied, null);
+        dao.installCopySupport(this::onTsvCopied, this::addDaoSqlMenuItems);
+        table.installCopySupport(this::onTsvCopied, null);
 
         JPanel header = new JPanel(new BorderLayout(8, 0));
         header.add(title, BorderLayout.WEST);
@@ -104,6 +127,11 @@ public final class JakartaEePanel extends JPanel {
 
     public void setOnJump(Consumer<JumpTarget> onJump) {
         this.onJump = onJump != null ? onJump : t -> {
+        };
+    }
+
+    public void setOnShowSql(Consumer<SqlView> onShowSql) {
+        this.onShowSql = onShowSql != null ? onShowSql : v -> {
         };
     }
 
@@ -267,11 +295,98 @@ public final class JakartaEePanel extends JPanel {
     }
 
     private void jumpTo(Node node) {
-        if (node == null || node.location() == null || node.location().file() == null) {
+        jumpToLocation(node == null ? null : node.location());
+    }
+
+    /** DAO: Class/Method → Java interface; SQL column → mapper XML / annotation SQL. */
+    private void jumpDao(Node node, int modelColumn) {
+        if (node == null) {
             return;
         }
-        JumpTarget target = new JumpTarget(node.location().file(), node.location().line());
+        if (modelColumn == 2) {
+            jumpToLocation(node.location());
+            return;
+        }
+        JakartaModel.Location java = node.javaLocation();
+        if (java != null && java.file() != null) {
+            jumpToLocation(java);
+            return;
+        }
+        jumpToLocation(node.location());
+    }
+
+    private void jumpToLocation(JakartaModel.Location location) {
+        if (location == null || location.file() == null) {
+            return;
+        }
+        JumpTarget target = new JumpTarget(location.file(), location.line());
         SwingUtilities.invokeLater(() -> onJump.accept(target));
+    }
+
+    private void onTsvCopied(int rows) {
+        status.setText("Copied TSV (" + rows + " rows)");
+    }
+
+    private void addDaoSqlMenuItems(JPopupMenu menu, Node node) {
+        menu.addSeparator();
+        JMenuItem showSql = new JMenuItem("Show SQL");
+        JMenuItem copySql = new JMenuItem("Copy SQL");
+        JMenuItem jumpSqlXml = new JMenuItem("Jump to SQL XML");
+        JMenuItem jumpJava = new JMenuItem("Jump to Java Interface");
+        boolean hasSqlText = node != null && node.hasSql();
+        boolean hasSqlLoc = node != null
+                && node.location() != null
+                && node.location().file() != null;
+        boolean hasJava = node != null
+                && node.javaLocation() != null
+                && node.javaLocation().file() != null;
+        showSql.setEnabled(hasSqlText);
+        copySql.setEnabled(hasSqlText);
+        jumpSqlXml.setEnabled(hasSqlLoc);
+        jumpJava.setEnabled(hasJava);
+        showSql.addActionListener(e -> {
+            Node selected = dao.selected();
+            if (selected == null || !selected.hasSql()) {
+                return;
+            }
+            String titleText = selected.col1() + "." + methodName(selected);
+            onShowSql.accept(new SqlView(titleText, selected.assembledSql()));
+        });
+        copySql.addActionListener(e -> {
+            Node selected = dao.selected();
+            if (selected == null || !selected.hasSql()) {
+                return;
+            }
+            Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new StringSelection(selected.assembledSql()), null);
+            status.setText("SQL copied");
+        });
+        jumpSqlXml.addActionListener(e -> {
+            Node selected = dao.selected();
+            jumpToLocation(selected == null ? null : selected.location());
+        });
+        jumpJava.addActionListener(e -> {
+            Node selected = dao.selected();
+            jumpToLocation(selected == null ? null : selected.javaLocation());
+        });
+        menu.add(showSql);
+        menu.add(copySql);
+        menu.addSeparator();
+        menu.add(jumpSqlXml);
+        menu.add(jumpJava);
+    }
+
+    private static String methodName(Node node) {
+        String label = node.col2();
+        int paren = label.indexOf('(');
+        if (paren > 0) {
+            return label.substring(0, paren);
+        }
+        int colon = label.indexOf(" :");
+        if (colon > 0) {
+            return label.substring(0, colon);
+        }
+        return label;
     }
 
     private static JPanel section(JLabel title, LayerTable table) {
@@ -289,14 +404,24 @@ public final class JakartaEePanel extends JPanel {
         return pane;
     }
 
+    @FunctionalInterface
+    private interface ContextMenuExtras {
+        void add(JPopupMenu menu, Node selected);
+    }
+
     private static final class LayerTable {
         private final Model model;
         private final JTable table;
         private final TableRowSorter<Model> sorter;
         private Consumer<Node> onSelect = n -> {
         };
-        private Consumer<Node> onActivate = n -> {
+        private BiConsumer<Node, Integer> onActivate = (n, col) -> {
         };
+        private java.util.function.IntConsumer onTsvCopied = n -> {
+        };
+        private ContextMenuExtras extras = (menu, node) -> {
+        };
+        private boolean copySupportInstalled;
 
         LayerTable(String c1, String c2, String c3) {
             this.model = new Model(c1, c2, c3);
@@ -313,6 +438,9 @@ public final class JakartaEePanel extends JPanel {
             sorter.setSortKeys(List.of());
             table.setRowSorter(sorter);
             table.getTableHeader().setToolTipText("Click to sort");
+            table.setToolTipText("SQL".equals(c3)
+                    ? "Double-click Class/Method → Java; SQL → XML. Right-click for more"
+                    : "Double-click to jump. Right-click or Ctrl+C to copy as TSV");
             table.getSelectionModel().addListSelectionListener(e -> {
                 if (e.getValueIsAdjusting()) {
                     return;
@@ -322,9 +450,12 @@ public final class JakartaEePanel extends JPanel {
             table.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
-                    if (e.getClickCount() >= 2 && SwingUtilities.isLeftMouseButton(e)) {
-                        onActivate.accept(selected());
+                    if (e.getClickCount() < 2 || !SwingUtilities.isLeftMouseButton(e)) {
+                        return;
                     }
+                    int viewCol = table.columnAtPoint(e.getPoint());
+                    int modelCol = viewCol >= 0 ? table.convertColumnIndexToModel(viewCol) : -1;
+                    onActivate.accept(selected(), modelCol);
                 }
             });
         }
@@ -334,9 +465,92 @@ public final class JakartaEePanel extends JPanel {
             };
         }
 
-        void onActivate(Consumer<Node> onActivate) {
-            this.onActivate = onActivate != null ? onActivate : n -> {
+        void onActivate(BiConsumer<Node, Integer> onActivate) {
+            this.onActivate = onActivate != null ? onActivate : (n, col) -> {
             };
+        }
+
+        void installCopySupport(java.util.function.IntConsumer onTsvCopied, ContextMenuExtras extras) {
+            this.onTsvCopied = onTsvCopied != null ? onTsvCopied : n -> {
+            };
+            this.extras = extras != null ? extras : (menu, node) -> {
+            };
+            if (copySupportInstalled) {
+                return;
+            }
+            copySupportInstalled = true;
+            table.getInputMap(JComponent.WHEN_FOCUSED).put(
+                    KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK), "copyAsTsv");
+            table.getActionMap().put("copyAsTsv", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    copyAsTsv();
+                }
+            });
+            table.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    maybePopup(e);
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    maybePopup(e);
+                }
+
+                private void maybePopup(MouseEvent e) {
+                    if (!e.isPopupTrigger()) {
+                        return;
+                    }
+                    int viewRow = table.rowAtPoint(e.getPoint());
+                    if (viewRow >= 0) {
+                        table.getSelectionModel().setSelectionInterval(viewRow, viewRow);
+                    }
+                    JPopupMenu menu = new JPopupMenu();
+                    JMenuItem copyTsv = new JMenuItem("Copy as TSV");
+                    copyTsv.setEnabled(table.getRowCount() > 0);
+                    copyTsv.addActionListener(ev -> copyAsTsv());
+                    menu.add(copyTsv);
+                    LayerTable.this.extras.add(menu, selected());
+                    menu.show(table, e.getX(), e.getY());
+                }
+            });
+        }
+
+        /** Copies the visible table (header + rows in current sort order) as TSV. */
+        int copyAsTsv() {
+            StringBuilder out = new StringBuilder();
+            int cols = model.getColumnCount();
+            for (int col = 0; col < cols; col++) {
+                if (col > 0) {
+                    out.append('\t');
+                }
+                out.append(tsvCell(model.getColumnName(col)));
+            }
+            int rows = table.getRowCount();
+            for (int viewRow = 0; viewRow < rows; viewRow++) {
+                int modelRow = table.convertRowIndexToModel(viewRow);
+                out.append("\r\n");
+                for (int col = 0; col < cols; col++) {
+                    if (col > 0) {
+                        out.append('\t');
+                    }
+                    out.append(tsvCell(model.getValueAt(modelRow, col)));
+                }
+            }
+            Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new StringSelection(out.toString()), null);
+            onTsvCopied.accept(rows);
+            return rows;
+        }
+
+        private static String tsvCell(Object value) {
+            String text = value == null ? "" : value.toString();
+            text = text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ');
+            if (text.indexOf('\t') >= 0 || text.indexOf('"') >= 0) {
+                return "\"" + text.replace("\"", "\"\"") + "\"";
+            }
+            return text;
         }
 
         void setRows(List<Node> rows) {

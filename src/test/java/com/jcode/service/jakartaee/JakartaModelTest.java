@@ -130,4 +130,29 @@ class JakartaModelTest {
         assertEquals(xmlFile, dao.location().file());
         assertEquals(5, dao.location().line());
     }
+
+    @Test
+    void putForceKeepsSqlBearingXmlLocation() {
+        Path xmlFile = Path.of("OrderMapper.xml");
+        Path javaFile = Path.of("OrderMapper.java");
+        NodeId id = JakartaModel.daoId("OrderMapper", "selectAll");
+
+        JakartaModel model = new JakartaModel();
+        model.putForce(new Node(
+                id, "OrderMapper", "selectAll", "SELECT * FROM orders",
+                new Location(xmlFile, 5), "SELECT * FROM orders", null));
+        // Later Java mapper interface must not steal the SQL jump target.
+        model.putForce(new Node(id, "OrderMapper", "selectAll() : List", "", new Location(javaFile, 3)));
+
+        Node dao = model.get(id);
+        assertNotNull(dao);
+        assertEquals("selectAll() : List", dao.col2());
+        assertEquals("SELECT * FROM orders", dao.col3());
+        assertEquals("SELECT * FROM orders", dao.assembledSql());
+        assertEquals(xmlFile, dao.location().file());
+        assertEquals(5, dao.location().line());
+        assertNotNull(dao.javaLocation());
+        assertEquals(javaFile, dao.javaLocation().file());
+        assertEquals(3, dao.javaLocation().line());
+    }
 }

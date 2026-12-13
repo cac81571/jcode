@@ -191,9 +191,15 @@ public final class EditorTabManager {
      * {@code keyName} is a stable id so each search keeps its own tab.
      */
     public CodeEditorPane openVirtual(String title, String content, String keyName) {
+        return openVirtual(title, content, keyName, SyntaxConstants.SYNTAX_STYLE_NONE);
+    }
+
+    public CodeEditorPane openVirtual(String title, String content, String keyName, String syntaxStyle) {
         String safe = keyName == null || keyName.isBlank() ? "search-results" : keyName;
         safe = safe.replaceAll("[^A-Za-z0-9._-]", "_");
-        Path key = Path.of(System.getProperty("java.io.tmpdir"), "jcode-virtual", safe + ".txt");
+        String style = syntaxStyle == null ? SyntaxConstants.SYNTAX_STYLE_NONE : syntaxStyle;
+        String ext = SyntaxConstants.SYNTAX_STYLE_SQL.equals(style) ? ".sql" : ".txt";
+        Path key = Path.of(System.getProperty("java.io.tmpdir"), "jcode-virtual", safe + ext);
         CodeEditorPane existing = openEditors.get(key);
         if (existing != null) {
             existing.replaceContent(content);
@@ -205,7 +211,7 @@ public final class EditorTabManager {
             existing.getTextArea().requestFocusInWindow();
             return existing;
         }
-        CodeEditorPane editor = CodeEditorPane.virtual(title, key, content, SyntaxConstants.SYNTAX_STYLE_NONE);
+        CodeEditorPane editor = CodeEditorPane.virtual(title, key, content, style);
         openEditors.put(key, editor);
         tabs.addTab(title, editor.getComponent());
         int index = tabs.indexOfComponent(editor.getComponent());

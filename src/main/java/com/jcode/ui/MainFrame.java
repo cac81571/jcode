@@ -24,6 +24,7 @@ import com.jcode.ui.search.SearchExtensionsDialog;
 import com.jcode.service.SearchReportBuilder.TableRow;
 import com.jcode.ui.search.SearchSidebar;
 import com.jcode.ui.search.SearchTabs;
+import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
@@ -250,6 +251,17 @@ public final class MainFrame extends JFrame {
                     editor.goTo(target.line(), 1);
                 }
             });
+        });
+        jakartaEePanel.setOnShowSql(view -> {
+            if (view == null || view.sql() == null || view.sql().isBlank()) {
+                return;
+            }
+            String tabTitle = view.title() == null || view.title().isBlank() ? "SQL" : view.title();
+            editors.openVirtual(
+                    tabTitle,
+                    view.sql(),
+                    "jakarta-sql-" + tabTitle,
+                    SyntaxConstants.SYNTAX_STYLE_SQL);
         });
         jakartaEePanel.setOnAnalyze(this::analyzeJakartaEe);
         rightSideTabs.addTab("FileFilter", fileFilterPanel);

@@ -130,6 +130,9 @@ public final class JakartaProjectIndex {
                 continue;
             }
             model.alias(dao.id(), client.id());
+            if (dao.javaLocation() != null) {
+                model.setJavaLocation(client.id(), dao.javaLocation());
+            }
         }
     }
 

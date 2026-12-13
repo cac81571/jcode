@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MyBatisXmlParserTest {
@@ -48,6 +49,10 @@ class MyBatisXmlParserTest {
         assertEquals(Crud.R, select.crud());
         assertTrue(select.tables().contains("sales.orders"), select.tables().toString());
         assertTrue(select.tables().contains("sales.customers"), select.tables().toString());
+        assertFalse(select.sql().contains("<include"), select.sql());
+        assertTrue(select.sql().toUpperCase().contains("FROM SALES.ORDERS"), select.sql());
+        assertTrue(select.daoNode().hasSql());
+        assertEquals(select.sql(), select.daoNode().assembledSql());
 
         Statement insert = statements.stream().filter(s -> s.id().equals("insertOrder")).findFirst().orElseThrow();
         assertEquals(Crud.C, insert.crud());
