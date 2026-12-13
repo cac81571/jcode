@@ -1,5 +1,8 @@
 package com.jcode.ui.editor;
 
+import com.jcode.service.JavaFileCallHierarchy;
+import com.jcode.service.JavaFileCallHierarchy.CallNode;
+import com.jcode.service.JavaFileCallHierarchy.Method;
 import com.jcode.service.JavaOutlineParser;
 import com.jcode.service.JavaOutlineParser.Kind;
 import com.jcode.service.JavaOutlineParser.Symbol;
@@ -12,6 +15,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
@@ -33,19 +37,24 @@ import java.util.Locale;
 import java.util.function.IntConsumer;
 
 /**
- * Right-side Java outline: class table, then that class's fields and methods.
+ * Right-side Java tools: Structure (outline) and Calls (same-file callees).
  * Selecting any row jumps to its source line. Click column headers to sort.
  */
 public final class JavaOutlinePanel extends JPanel {
 
     private final JLabel title = new JLabel("Java");
-    private final JLabel status = new JLabel(" ");
+    private final JLabel structureStatus = new JLabel(" ");
+    private final JLabel callsStatus = new JLabel(" ");
     private final JTextField filterField = new JTextField();
     private final SymbolTable classes = new SymbolTable("Class");
     private final SymbolTable fields = new SymbolTable("Field");
     private final SymbolTable methods = new SymbolTable("Method");
+    private final MethodTable callMethods = new MethodTable();
+    private final CalleeTable callees = new CalleeTable();
     private List<Symbol> types = List.of();
+    private JavaFileCallHierarchy.Index callIndex = JavaFileCallHierarchy.Index.EMPTY;
     private boolean suppress;
+    private boolean suppressCalls;
     private IntConsumer onJump = line -> {
     };
 
@@ -61,17 +70,17 @@ public final class JavaOutlinePanel extends JPanel {
         filterField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
-                applyView();
+                applyStructureView();
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
-                applyView();
+                applyStructureView();
             }
 
             @Override
             public void changedUpdate(DocumentEvent e) {
-                applyView();
+                applyStructureView();
             }
         });
 
@@ -92,27 +101,63 @@ public final class JavaOutlinePanel extends JPanel {
                 jumpLater(symbol.line());
             }
         });
+        callMethods.onSelect(method -> {
+            if (suppressCalls || method == null) {
+                return;
+            }
+            showCallees(method);
+            jumpLater(method.line());
+        });
+        callees.onJump(line -> {
+            if (!suppressCalls && line > 0) {
+                jumpLater(line);
+            }
+        });
 
+        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
+        tabs.setFont(UiFonts.ui(11f));
+        tabs.addTab("Structure", buildStructurePanel());
+        tabs.addTab("Calls", buildCallsPanel());
+
+        add(title, BorderLayout.NORTH);
+        add(tabs, BorderLayout.CENTER);
+    }
+
+    private JPanel buildStructurePanel() {
         JSplitPane members = new JSplitPane(
                 JSplitPane.VERTICAL_SPLIT,
-                section("Field", fields),
-                section("Method", methods));
+                section("Field", fields.table),
+                section("Method", methods.table));
         members.setResizeWeight(0.5);
         members.setContinuousLayout(true);
         JSplitPane body = new JSplitPane(
                 JSplitPane.VERTICAL_SPLIT,
-                section("Class", classes),
+                section("Class", classes.table),
                 members);
         body.setResizeWeight(0.34);
         body.setContinuousLayout(true);
 
-        JPanel header = new JPanel(new BorderLayout(0, 4));
-        header.add(title, BorderLayout.NORTH);
-        header.add(filterField, BorderLayout.SOUTH);
+        JPanel panel = new JPanel(new BorderLayout(0, 4));
+        panel.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
+        panel.add(filterField, BorderLayout.NORTH);
+        panel.add(body, BorderLayout.CENTER);
+        panel.add(structureStatus, BorderLayout.SOUTH);
+        return panel;
+    }
 
-        add(header, BorderLayout.NORTH);
-        add(body, BorderLayout.CENTER);
-        add(status, BorderLayout.SOUTH);
+    private JPanel buildCallsPanel() {
+        JSplitPane body = new JSplitPane(
+                JSplitPane.VERTICAL_SPLIT,
+                section("Method", callMethods.table),
+                section("Callees", callees.table));
+        body.setResizeWeight(0.45);
+        body.setContinuousLayout(true);
+
+        JPanel panel = new JPanel(new BorderLayout(0, 4));
+        panel.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
+        panel.add(body, BorderLayout.CENTER);
+        panel.add(callsStatus, BorderLayout.SOUTH);
+        return panel;
     }
 
     public void setOnJump(IntConsumer onJump) {
@@ -127,25 +172,35 @@ public final class JavaOutlinePanel extends JPanel {
 
     public void showSource(String fileName, String source) {
         title.setText((fileName == null ? "" : fileName));
-        types = flattenTypes(JavaOutlineParser.parse(source));
-        applyView();
+        String text = source == null ? "" : source;
+        types = flattenTypes(JavaOutlineParser.parse(text));
+        callIndex = JavaFileCallHierarchy.parse(text);
+        applyStructureView();
+        applyCallsView();
     }
 
     public void showMessage(String message) {
         title.setText("Java");
         types = List.of();
+        callIndex = JavaFileCallHierarchy.Index.EMPTY;
         suppress = true;
+        suppressCalls = true;
         try {
             classes.setRows(List.of());
             fields.setRows(List.of());
             methods.setRows(List.of());
+            callMethods.setRows(List.of());
+            callees.setRows(List.of());
         } finally {
             suppress = false;
+            suppressCalls = false;
         }
-        status.setText(message == null ? " " : message);
+        String text = message == null ? " " : message;
+        structureStatus.setText(text);
+        callsStatus.setText(text);
     }
 
-    private void applyView() {
+    private void applyStructureView() {
         Symbol previous = classes.selected();
         String query = query();
         List<Symbol> shown = filterTypes(types, query);
@@ -162,11 +217,52 @@ public final class JavaOutlinePanel extends JPanel {
             suppress = false;
         }
         if (types.isEmpty()) {
-            status.setText("No classes");
+            structureStatus.setText("No classes");
         } else if (query.isEmpty()) {
-            status.setText(types.size() + " class(es)");
+            structureStatus.setText(types.size() + " class(es)");
         } else {
-            status.setText(shown.size() + " / " + types.size() + " class(es)");
+            structureStatus.setText(shown.size() + " / " + types.size() + " class(es)");
+        }
+    }
+
+    private void applyCallsView() {
+        Method previous = callMethods.selected();
+        List<Method> rows = callIndex.methods();
+        int index = indexOfMethod(rows, previous);
+        if (index < 0 && !rows.isEmpty()) {
+            index = 0;
+        }
+        suppressCalls = true;
+        try {
+            callMethods.setRows(rows);
+            callMethods.selectModelIndex(index);
+            showCallees(callMethods.selected());
+        } finally {
+            suppressCalls = false;
+        }
+        if (rows.isEmpty()) {
+            callsStatus.setText("No methods");
+        } else {
+            callsStatus.setText(rows.size() + " method(s)");
+        }
+    }
+
+    private void showCallees(Method method) {
+        List<CallNode> rows = method == null
+                ? List.of()
+                : callIndex.calleeHierarchy(method.name());
+        suppressCalls = true;
+        try {
+            callees.setRows(rows);
+        } finally {
+            suppressCalls = false;
+        }
+        if (method == null) {
+            callsStatus.setText(callIndex.methods().isEmpty() ? "No methods" : "Select a method");
+        } else if (rows.isEmpty()) {
+            callsStatus.setText(method.label() + " — no local callees");
+        } else {
+            callsStatus.setText(method.label() + " — " + rows.size() + " callee(s)");
         }
     }
 
@@ -268,20 +364,38 @@ public final class JavaOutlinePanel extends JPanel {
         return -1;
     }
 
-    private static JPanel section(String title, SymbolTable table) {
+    private static int indexOfMethod(List<Method> methods, Method previous) {
+        if (previous == null) {
+            return -1;
+        }
+        for (int i = 0; i < methods.size(); i++) {
+            Method method = methods.get(i);
+            if (method.line() == previous.line() && method.name().equals(previous.name())) {
+                return i;
+            }
+        }
+        for (int i = 0; i < methods.size(); i++) {
+            if (methods.get(i).name().equals(previous.name())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static JPanel section(String title, JTable table) {
         JPanel panel = new JPanel(new BorderLayout(0, 2));
         JLabel label = new JLabel(title);
         label.setFont(UiFonts.ui(12f));
         label.setBorder(BorderFactory.createEmptyBorder(2, 2, 0, 2));
         panel.add(label, BorderLayout.NORTH);
-        panel.add(new JScrollPane(table.table), BorderLayout.CENTER);
+        panel.add(new JScrollPane(table), BorderLayout.CENTER);
         return panel;
     }
 
     private static final class SymbolTable {
-        private final Model model = new Model();
+        private final SymbolModel model = new SymbolModel();
         private final JTable table = new JTable(model);
-        private final TableRowSorter<Model> sorter = new TableRowSorter<>(model);
+        private final TableRowSorter<SymbolModel> sorter = new TableRowSorter<>(model);
         private java.util.function.Consumer<Symbol> onSelect = s -> {
         };
 
@@ -299,7 +413,6 @@ public final class JavaOutlinePanel extends JPanel {
             DefaultTableCellRenderer center = new DefaultTableCellRenderer();
             center.setHorizontalAlignment(SwingConstants.RIGHT);
             table.getColumnModel().getColumn(0).setCellRenderer(center);
-            // Unsorted = source order. Header clicks cycle asc / desc / unsorted.
             sorter.setSortsOnUpdates(true);
             sorter.setSortKeys(List.of());
             table.setRowSorter(sorter);
@@ -317,7 +430,6 @@ public final class JavaOutlinePanel extends JPanel {
                         return;
                     }
                     int viewRow = table.rowAtPoint(e.getPoint());
-                    // A row that is already selected does not fire a selection event.
                     if (viewRow >= 0 && viewRow == table.getSelectedRow()) {
                         onSelect.accept(symbolAt(viewRow));
                     }
@@ -345,7 +457,6 @@ public final class JavaOutlinePanel extends JPanel {
             List<? extends RowSorter.SortKey> keys = sorter.getSortKeys();
             model.rows = rows == null ? List.of() : List.copyOf(rows);
             model.fireTableDataChanged();
-            // Keep the user's column sort across data refreshes.
             if (keys != null && !keys.isEmpty()) {
                 sorter.setSortKeys(keys);
             }
@@ -353,7 +464,6 @@ public final class JavaOutlinePanel extends JPanel {
             table.clearSelection();
         }
 
-        /** Selects by model index (source-list order), mapping through the current view sort. */
         void selectModelIndex(int modelIndex) {
             if (modelIndex < 0 || modelIndex >= model.rows.size()) {
                 table.clearSelection();
@@ -381,7 +491,7 @@ public final class JavaOutlinePanel extends JPanel {
         }
     }
 
-    private static final class Model extends AbstractTableModel {
+    private static final class SymbolModel extends AbstractTableModel {
         private String nameHeader = "Name";
         private List<Symbol> rows = List.of();
 
@@ -419,6 +529,289 @@ public final class JavaOutlinePanel extends JPanel {
                 case 2 -> symbol.label();
                 default -> symbol.annotations();
             };
+        }
+    }
+
+    private static final class MethodTable {
+        private final MethodModel model = new MethodModel();
+        private final JTable table = new JTable(model);
+        private final TableRowSorter<MethodModel> sorter = new TableRowSorter<>(model);
+        private java.util.function.Consumer<Method> onSelect = m -> {
+        };
+
+        MethodTable() {
+            table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            RowSelection.install(table);
+            table.setRowHeight(20);
+            table.setFillsViewportHeight(true);
+            table.setShowGrid(false);
+            table.setIntercellSpacing(new Dimension(0, 0));
+            table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+            table.getColumnModel().getColumn(0).setMaxWidth(72);
+            table.getColumnModel().getColumn(1).setMaxWidth(88);
+            DefaultTableCellRenderer right = new DefaultTableCellRenderer();
+            right.setHorizontalAlignment(SwingConstants.RIGHT);
+            table.getColumnModel().getColumn(0).setCellRenderer(right);
+            sorter.setSortsOnUpdates(true);
+            sorter.setSortKeys(List.of());
+            table.setRowSorter(sorter);
+            table.getTableHeader().setToolTipText("Click to sort");
+            table.getSelectionModel().addListSelectionListener(e -> {
+                if (e.getValueIsAdjusting()) {
+                    return;
+                }
+                onSelect.accept(selected());
+            });
+            table.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    if (!SwingUtilities.isLeftMouseButton(e) || e.isPopupTrigger()) {
+                        return;
+                    }
+                    int viewRow = table.rowAtPoint(e.getPoint());
+                    if (viewRow >= 0 && viewRow == table.getSelectedRow()) {
+                        onSelect.accept(methodAt(viewRow));
+                    }
+                }
+            });
+        }
+
+        private Method methodAt(int viewRow) {
+            if (viewRow < 0) {
+                return null;
+            }
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            if (modelRow < 0 || modelRow >= model.rows.size()) {
+                return null;
+            }
+            return model.rows.get(modelRow);
+        }
+
+        void onSelect(java.util.function.Consumer<Method> onSelect) {
+            this.onSelect = onSelect != null ? onSelect : m -> {
+            };
+        }
+
+        void setRows(List<Method> rows) {
+            List<? extends RowSorter.SortKey> keys = sorter.getSortKeys();
+            model.rows = rows == null ? List.of() : List.copyOf(rows);
+            model.fireTableDataChanged();
+            if (keys != null && !keys.isEmpty()) {
+                sorter.setSortKeys(keys);
+            }
+            TableColumns.pack(table);
+            table.clearSelection();
+        }
+
+        void selectModelIndex(int modelIndex) {
+            if (modelIndex < 0 || modelIndex >= model.rows.size()) {
+                table.clearSelection();
+                return;
+            }
+            int viewIndex = table.convertRowIndexToView(modelIndex);
+            if (viewIndex < 0) {
+                table.clearSelection();
+                return;
+            }
+            table.setRowSelectionInterval(viewIndex, viewIndex);
+            table.scrollRectToVisible(table.getCellRect(viewIndex, 0, true));
+        }
+
+        Method selected() {
+            int row = table.getSelectedRow();
+            if (row < 0) {
+                return null;
+            }
+            int modelRow = table.convertRowIndexToModel(row);
+            if (modelRow < 0 || modelRow >= model.rows.size()) {
+                return null;
+            }
+            return model.rows.get(modelRow);
+        }
+    }
+
+    private static final class MethodModel extends AbstractTableModel {
+        private List<Method> rows = List.of();
+
+        @Override
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return 3;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return switch (column) {
+                case 0 -> "Line";
+                case 1 -> "Access";
+                default -> "Method";
+            };
+        }
+
+        @Override
+        public Class<?> getColumnClass(int columnIndex) {
+            return columnIndex == 0 ? Integer.class : String.class;
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            Method method = rows.get(rowIndex);
+            return switch (columnIndex) {
+                case 0 -> method.line();
+                case 1 -> method.access();
+                default -> method.label();
+            };
+        }
+    }
+
+    private static final class CalleeTable {
+        /** Model column: call-site line (caller). */
+        private static final int COL_CALL = 1;
+        /** Model column: callee declaration line. */
+        private static final int COL_LINE = 2;
+
+        private final CalleeModel model = new CalleeModel();
+        private final JTable table = new JTable(model);
+        private final TableRowSorter<CalleeModel> sorter = new TableRowSorter<>(model);
+        private IntConsumer onJump = line -> {
+        };
+        /** Last clicked model column; Call jumps to call-site, others to declaration. */
+        private int jumpColumn = COL_LINE;
+
+        CalleeTable() {
+            table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            RowSelection.install(table);
+            table.setRowHeight(20);
+            table.setFillsViewportHeight(true);
+            table.setShowGrid(false);
+            table.setIntercellSpacing(new Dimension(0, 0));
+            table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+            table.getColumnModel().getColumn(0).setMaxWidth(56);
+            table.getColumnModel().getColumn(COL_CALL).setMaxWidth(72);
+            table.getColumnModel().getColumn(COL_LINE).setMaxWidth(72);
+            DefaultTableCellRenderer right = new DefaultTableCellRenderer();
+            right.setHorizontalAlignment(SwingConstants.RIGHT);
+            table.getColumnModel().getColumn(0).setCellRenderer(right);
+            table.getColumnModel().getColumn(COL_CALL).setCellRenderer(right);
+            table.getColumnModel().getColumn(COL_LINE).setCellRenderer(right);
+            sorter.setSortsOnUpdates(true);
+            sorter.setSortKeys(List.of());
+            table.setRowSorter(sorter);
+            table.getTableHeader().setToolTipText("Click to sort");
+            table.getSelectionModel().addListSelectionListener(e -> {
+                if (e.getValueIsAdjusting()) {
+                    return;
+                }
+                jumpSelected();
+            });
+            table.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    if (!SwingUtilities.isLeftMouseButton(e) || e.isPopupTrigger()) {
+                        return;
+                    }
+                    int viewRow = table.rowAtPoint(e.getPoint());
+                    int viewCol = table.columnAtPoint(e.getPoint());
+                    if (viewRow < 0) {
+                        return;
+                    }
+                    if (viewCol >= 0) {
+                        jumpColumn = table.convertColumnIndexToModel(viewCol);
+                    }
+                    // Re-clicking the selected row still jumps (selection event may not fire).
+                    if (viewRow == table.getSelectedRow()) {
+                        jumpSelected();
+                    }
+                }
+            });
+        }
+
+        void onJump(IntConsumer onJump) {
+            this.onJump = onJump != null ? onJump : line -> {
+            };
+        }
+
+        private void jumpSelected() {
+            CallNode node = selected();
+            if (node == null) {
+                return;
+            }
+            onJump.accept(jumpColumn == COL_CALL ? node.callLine() : node.line());
+        }
+
+        void setRows(List<CallNode> rows) {
+            List<? extends RowSorter.SortKey> keys = sorter.getSortKeys();
+            model.rows = rows == null ? List.of() : List.copyOf(rows);
+            model.fireTableDataChanged();
+            if (keys != null && !keys.isEmpty()) {
+                sorter.setSortKeys(keys);
+            }
+            TableColumns.pack(table);
+            table.clearSelection();
+            jumpColumn = COL_LINE;
+        }
+
+        CallNode selected() {
+            int row = table.getSelectedRow();
+            if (row < 0) {
+                return null;
+            }
+            int modelRow = table.convertRowIndexToModel(row);
+            if (modelRow < 0 || modelRow >= model.rows.size()) {
+                return null;
+            }
+            return model.rows.get(modelRow);
+        }
+    }
+
+    private static final class CalleeModel extends AbstractTableModel {
+        private List<CallNode> rows = List.of();
+
+        @Override
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return 4;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return switch (column) {
+                case 0 -> "Depth";
+                case 1 -> "Call";
+                case 2 -> "Line";
+                default -> "Method";
+            };
+        }
+
+        @Override
+        public Class<?> getColumnClass(int columnIndex) {
+            return columnIndex <= 2 ? Integer.class : String.class;
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            CallNode node = rows.get(rowIndex);
+            return switch (columnIndex) {
+                case 0 -> node.depth();
+                case 1 -> node.callLine();
+                case 2 -> node.line();
+                default -> indent(node.depth()) + node.label();
+            };
+        }
+
+        private static String indent(int depth) {
+            if (depth <= 1) {
+                return "";
+            }
+            return "  ".repeat(depth - 1);
         }
     }
 }
