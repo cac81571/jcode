@@ -153,4 +153,34 @@ class JavaOutlineParserTest {
         assertEquals("@Named(\"orderBean\")", parts.display());
         assertTrue(parts.rest().contains("class OrderBean"), parts.rest());
     }
+
+    @Test
+    void arrayInitializerFieldsAppearInOutline() {
+        String source = """
+                public class Headers {
+                    private static final String[] CACHE_HEADER = {"SHA1", "GAV", "JARファイル名"};
+                    private static final String[] TSV_HEADER = {"JARファイル名", "配置フォルダ", "SHA-1", "GAV"};
+
+                    private int[][] matrix = {{1, 2}, {3, 4}};
+
+                    public void ok() {}
+                }
+                """;
+        Symbol type = JavaOutlineParser.parse(source).getFirst();
+        List<String> fields = type.children().stream()
+                .filter(s -> s.kind() == Kind.FIELD)
+                .map(Symbol::label)
+                .toList();
+        assertTrue(fields.stream().anyMatch(f -> f.startsWith("CACHE_HEADER")), fields.toString());
+        assertTrue(fields.stream().anyMatch(f -> f.startsWith("TSV_HEADER")), fields.toString());
+        assertTrue(fields.stream().anyMatch(f -> f.startsWith("matrix")), fields.toString());
+        assertEquals("private", accessOf(type, Kind.FIELD, "CACHE_HEADER"));
+        assertEquals("private", accessOf(type, Kind.FIELD, "TSV_HEADER"));
+
+        List<String> methods = type.children().stream()
+                .filter(s -> s.kind() == Kind.METHOD)
+                .map(Symbol::label)
+                .toList();
+        assertTrue(methods.stream().anyMatch(m -> m.startsWith("ok(")), methods.toString());
+    }
 }

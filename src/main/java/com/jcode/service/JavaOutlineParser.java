@@ -151,6 +151,8 @@ public final class JavaOutlineParser {
         private final List<TypeFrame> stack = new ArrayList<>();
         private int line = 1;
         private int depth;
+        /** Brace depth inside a field initializer ({@code = { ... }} / anonymous class). */
+        private int initDepth;
         private final StringBuilder buf = new StringBuilder();
         /** Source line of each character stored in {@link #buf}. */
         private final List<Integer> bufLines = new ArrayList<>();
@@ -250,12 +252,21 @@ public final class JavaOutlineParser {
                     continue;
                 }
                 if (c == '{') {
+                    // Array / block initializers and anonymous classes after '=' are not members.
+                    if (initDepth > 0 || isFieldInitializerBrace()) {
+                        initDepth++;
+                        continue;
+                    }
                     onOpenBrace();
                     depth++;
                     clearBuf();
                     continue;
                 }
                 if (c == '}') {
+                    if (initDepth > 0) {
+                        initDepth--;
+                        continue;
+                    }
                     depth = Math.max(0, depth - 1);
                     popTypesDeeperThan(depth);
                     clearBuf();
@@ -317,6 +328,22 @@ public final class JavaOutlineParser {
             if (owner != null && owner.bodyDepth == depth) {
                 addMethodLike(header, lineOfMethodName(), owner);
             }
+        }
+
+        /**
+         * {@code Type name = { ... }} / {@code = new X() { ... }} — keep the field header
+         * until {@code ;} instead of treating {@code {} as a member body.
+         */
+        private boolean isFieldInitializerBrace() {
+            TypeFrame owner = currentType();
+            if (owner == null || owner.bodyDepth != depth) {
+                return false;
+            }
+            String header = normalize(buf.toString());
+            if (header.isEmpty() || TYPE_DECL.matcher(header).find()) {
+                return false;
+            }
+            return header.indexOf('=') >= 0;
         }
 
         /** Line of the identifier immediately before the parameter list. */
