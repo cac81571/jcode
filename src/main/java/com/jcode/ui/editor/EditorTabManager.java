@@ -43,6 +43,8 @@ public final class EditorTabManager {
     };
     private Consumer<CodeEditorPane> onTextChanged = e -> {
     };
+    private Consumer<CodeEditorPane> onCaretLineChanged = e -> {
+    };
     private Runnable onOpenEditorsChanged = () -> {
     };
 
@@ -67,6 +69,11 @@ public final class EditorTabManager {
 
     public void setOnTextChanged(Consumer<CodeEditorPane> onTextChanged) {
         this.onTextChanged = onTextChanged != null ? onTextChanged : e -> {
+        };
+    }
+
+    public void setOnCaretLineChanged(Consumer<CodeEditorPane> onCaretLineChanged) {
+        this.onCaretLineChanged = onCaretLineChanged != null ? onCaretLineChanged : e -> {
         };
     }
 
@@ -109,6 +116,11 @@ public final class EditorTabManager {
         editor.setOnTextChanged(() -> {
             if (getActiveEditor() == editor) {
                 onTextChanged.accept(editor);
+            }
+        });
+        editor.setOnCaretLineChanged(line -> {
+            if (getActiveEditor() == editor) {
+                onCaretLineChanged.accept(editor);
             }
         });
         openEditors.put(key, editor);

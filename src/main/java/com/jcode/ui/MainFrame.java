@@ -74,6 +74,7 @@ public final class MainFrame extends JFrame {
     private final StatusBar statusBar = new StatusBar();
     private final JTabbedPane activityBar = new JTabbedPane(JTabbedPane.TOP);
     private final Timer outlineTimer = new Timer(300, e -> refreshOutlineAndFileFilter());
+    private final Timer structureRevealTimer = new Timer(80, e -> javaOutlinePanel.revealCaretInStructure());
     /** Drops a disk preview that finishes after a newer file was selected. */
     private int outlineGeneration;
     private int jakartaGeneration;
@@ -240,6 +241,13 @@ public final class MainFrame extends JFrame {
         };
         fileFilterPanel.setOnJump(jumpInActiveEditor);
         javaOutlinePanel.setOnJump(jumpInActiveEditor);
+        javaOutlinePanel.setCaretLineSupplier(() -> {
+            CodeEditorPane editor = editors.getActiveEditor();
+            if (editor == null || editor.isVirtual()) {
+                return -1;
+            }
+            return editor.getCaretLine();
+        });
         jakartaEePanel.setOnJump(target -> {
             if (target == null || target.file() == null) {
                 return;
@@ -267,6 +275,11 @@ public final class MainFrame extends JFrame {
         rightSideTabs.addTab("FileFilter", fileFilterPanel);
         rightSideTabs.addTab("Java", javaOutlinePanel);
         rightSideTabs.addTab("JakartaEE", jakartaEePanel);
+        rightSideTabs.addChangeListener(e -> {
+            if (rightSideTabs.getSelectedComponent() == javaOutlinePanel) {
+                javaOutlinePanel.revealCaretInStructure();
+            }
+        });
         outlineTimer.setRepeats(false);
 
         sideSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, rightSideTabs, null);
@@ -643,6 +656,12 @@ public final class MainFrame extends JFrame {
             refreshOutlineAndFileFilter();
         });
         editors.setOnTextChanged(editor -> outlineTimer.restart());
+        structureRevealTimer.setRepeats(false);
+        editors.setOnCaretLineChanged(editor -> {
+            if (editor != null && !editor.isVirtual()) {
+                structureRevealTimer.restart();
+            }
+        });
     }
 
     private void persistOpenEditors() {

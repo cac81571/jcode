@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 
 /**
  * Right-side Java tools: Structure (outline) and Calls (same-file callees).
@@ -51,12 +52,14 @@ public final class JavaOutlinePanel extends JPanel {
     private final SymbolTable methods = new SymbolTable("Method");
     private final MethodTable callMethods = new MethodTable();
     private final CalleeTable callees = new CalleeTable();
+    private final JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
     private List<Symbol> types = List.of();
     private JavaFileCallHierarchy.Index callIndex = JavaFileCallHierarchy.Index.EMPTY;
     private boolean suppress;
     private boolean suppressCalls;
     private IntConsumer onJump = line -> {
     };
+    private IntSupplier caretLine = () -> -1;
 
     public JavaOutlinePanel() {
         super(new BorderLayout(0, 4));
@@ -114,10 +117,14 @@ public final class JavaOutlinePanel extends JPanel {
             }
         });
 
-        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
         tabs.setFont(UiFonts.ui(11f));
         tabs.addTab("Structure", buildStructurePanel());
         tabs.addTab("Calls", buildCallsPanel());
+        tabs.addChangeListener(e -> {
+            if (isStructureTabSelected()) {
+                revealCaretInStructure();
+            }
+        });
 
         add(title, BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);
@@ -165,6 +172,11 @@ public final class JavaOutlinePanel extends JPanel {
         };
     }
 
+    /** 1-based editor caret line; used to highlight the enclosing method in Structure. */
+    public void setCaretLineSupplier(IntSupplier caretLine) {
+        this.caretLine = caretLine != null ? caretLine : () -> -1;
+    }
+
     /** After the click finishes, so moving focus to the editor does not drop the caret move. */
     private void jumpLater(int line) {
         SwingUtilities.invokeLater(() -> onJump.accept(line));
@@ -177,6 +189,114 @@ public final class JavaOutlinePanel extends JPanel {
         callIndex = JavaFileCallHierarchy.parse(text);
         applyStructureView();
         applyCallsView();
+        if (isStructureTabSelected()) {
+            revealCaretInStructure();
+        }
+    }
+
+    /**
+     * Selects the class / method that encloses the editor caret (no jump).
+     * Intended for caret-line changes while the Structure tab is visible.
+     */
+    public void revealCaretInStructure() {
+        if (!isShowing() || !isStructureTabSelected() || types.isEmpty()) {
+            return;
+        }
+        int line = caretLine.getAsInt();
+        if (line < 1) {
+            return;
+        }
+        selectAtLine(line);
+    }
+
+    private boolean isStructureTabSelected() {
+        return tabs.getSelectedIndex() == 0;
+    }
+
+    /** Highlights the enclosing type and method for {@code line} without moving the editor caret. */
+    private void selectAtLine(int line) {
+        Enclosing hit = findEnclosing(line);
+        if (hit.type() == null) {
+            return;
+        }
+        if (sameSymbol(classes.selected(), hit.type()) && sameSymbol(methods.selected(), hit.method())) {
+            return;
+        }
+        String query = query();
+        List<Symbol> shown = filterTypes(types, query);
+        int typeIndex = indexOf(shown, hit.type());
+        if (typeIndex < 0) {
+            return;
+        }
+        suppress = true;
+        try {
+            if (!sameSymbol(classes.selected(), hit.type())) {
+                classes.setRows(shown);
+                classes.selectModelIndex(typeIndex);
+                showMembers(classes.selected());
+            }
+            if (hit.method() != null) {
+                int methodIndex = indexOf(methodsRows(), hit.method());
+                if (methodIndex >= 0) {
+                    methods.selectModelIndex(methodIndex);
+                } else {
+                    methods.clearSelection();
+                }
+            } else {
+                methods.clearSelection();
+            }
+        } finally {
+            suppress = false;
+        }
+    }
+
+    private static boolean sameSymbol(Symbol a, Symbol b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return a.line() == b.line() && a.label().equals(b.label()) && a.kind() == b.kind();
+    }
+
+    private List<Symbol> methodsRows() {
+        return methods.rows();
+    }
+
+    private record Enclosing(Symbol type, Symbol method) {
+    }
+
+    private Enclosing findEnclosing(int line) {
+        Symbol bestType = null;
+        Symbol bestMethod = null;
+        int bestMethodStart = -1;
+        for (Symbol type : types) {
+            List<Symbol> children = type.children();
+            for (int i = 0; i < children.size(); i++) {
+                Symbol child = children.get(i);
+                if (child.kind() != Kind.METHOD && child.kind() != Kind.CONSTRUCTOR) {
+                    continue;
+                }
+                int nextStart = Integer.MAX_VALUE;
+                for (int j = i + 1; j < children.size(); j++) {
+                    nextStart = children.get(j).line();
+                    break;
+                }
+                int end = Math.max(child.line(), nextStart - 1);
+                if (child.line() <= line && line <= end && child.line() >= bestMethodStart) {
+                    bestType = type;
+                    bestMethod = child;
+                    bestMethodStart = child.line();
+                }
+            }
+        }
+        if (bestType != null) {
+            return new Enclosing(bestType, bestMethod);
+        }
+        for (Symbol type : types) {
+            if (type.line() <= line && (bestType == null || type.line() >= bestType.line())) {
+                bestType = type;
+            }
+        }
+        return new Enclosing(bestType, null);
     }
 
     public void showMessage(String message) {
@@ -478,6 +598,10 @@ public final class JavaOutlinePanel extends JPanel {
             table.scrollRectToVisible(table.getCellRect(viewIndex, 0, true));
         }
 
+        void clearSelection() {
+            table.clearSelection();
+        }
+
         Symbol selected() {
             int row = table.getSelectedRow();
             if (row < 0) {
@@ -488,6 +612,10 @@ public final class JavaOutlinePanel extends JPanel {
                 return null;
             }
             return model.rows.get(modelRow);
+        }
+
+        List<Symbol> rows() {
+            return model.rows;
         }
     }
 

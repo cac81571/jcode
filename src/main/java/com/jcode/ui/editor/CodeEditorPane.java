@@ -50,6 +50,9 @@ public final class CodeEditorPane {
     private Object jumpHighlight;
     private Runnable onTextChanged = () -> {
     };
+    private java.util.function.IntConsumer onCaretLineChanged = line -> {
+    };
+    private int lastReportedCaretLine = -1;
 
     public CodeEditorPane(Path file) throws IOException {
         this(file, null, Files.exists(file) ? readFileText(file) : "",
@@ -105,6 +108,7 @@ public final class CodeEditorPane {
                 }
             });
         }
+        textArea.addCaretListener(e -> notifyCaretLineChanged());
 
         this.scrollPane = new RTextScrollPane(textArea);
         scrollPane.setLineNumbersEnabled(true);
@@ -115,6 +119,21 @@ public final class CodeEditorPane {
     public void setOnTextChanged(Runnable onTextChanged) {
         this.onTextChanged = onTextChanged != null ? onTextChanged : () -> {
         };
+    }
+
+    /** Fires only when the 1-based caret line number changes. */
+    public void setOnCaretLineChanged(java.util.function.IntConsumer onCaretLineChanged) {
+        this.onCaretLineChanged = onCaretLineChanged != null ? onCaretLineChanged : line -> {
+        };
+    }
+
+    private void notifyCaretLineChanged() {
+        int line = getCaretLine();
+        if (line < 1 || line == lastReportedCaretLine) {
+            return;
+        }
+        lastReportedCaretLine = line;
+        onCaretLineChanged.accept(line);
     }
 
     public Path getFile() {
@@ -307,6 +326,15 @@ public final class CodeEditorPane {
         Files.writeString(file, toFileText(editorText), StandardCharsets.UTF_8);
         lastSavedText = editorText;
         dirty = false;
+    }
+
+    /** 1-based caret line, or {@code -1} if unknown. */
+    public int getCaretLine() {
+        try {
+            return textArea.getCaretLineNumber() + 1;
+        } catch (Exception ignored) {
+            return -1;
+        }
     }
 
     public void goTo(int line, int column) {
