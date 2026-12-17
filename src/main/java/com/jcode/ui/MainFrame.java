@@ -29,6 +29,7 @@ import org.fife.ui.rsyntaxtextarea.SyntaxConstants;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
@@ -58,8 +59,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.IntConsumer;
+import java.util.prefs.Preferences;
 
 public final class MainFrame extends JFrame {
+
+    private static final Preferences PREFS = Preferences.userNodeForPackage(MainFrame.class);
+    private static final String KEY_RIGHT_SIDE_TABS = "ui.rightSideTabsVisible";
 
     private final FileTreePanel fileTree = new FileTreePanel();
     private final EditorTabManager editors = new EditorTabManager();
@@ -73,14 +78,25 @@ public final class MainFrame extends JFrame {
     private final FindReplaceBar findReplaceBar = new FindReplaceBar(editors::getActiveEditor);
     private final StatusBar statusBar = new StatusBar();
     private final JTabbedPane activityBar = new JTabbedPane(JTabbedPane.TOP);
-    private final Timer outlineTimer = new Timer(300, e -> refreshOutlineAndFileFilter());
-    private final Timer structureRevealTimer = new Timer(80, e -> javaOutlinePanel.revealCaretInStructure());
+    private final Timer outlineTimer = new Timer(300, e -> {
+        if (rightSideTabsOpen()) {
+            refreshOutlineAndFileFilter();
+        }
+    });
+    private final Timer structureRevealTimer = new Timer(80, e -> {
+        if (rightSideTabsOpen()) {
+            javaOutlinePanel.revealCaretInStructure();
+        }
+    });
     /** Drops a disk preview that finishes after a newer file was selected. */
     private int outlineGeneration;
     private int jakartaGeneration;
     private JSplitPane editorSplit;
     private JSplitPane sideSplit;
     private boolean fileHistoryVisible;
+    /** User preference: FileFilter / Java / JakartaEE panels. */
+    private boolean rightSideTabsVisible = PREFS.getBoolean(KEY_RIGHT_SIDE_TABS, true);
+    private JCheckBoxMenuItem rightSideTabsMenuItem;
 
     /** Default activity-bar width; Git uses 3/5 of the window (1:1:1:2 with editor). */
     private static final int SIDEBAR_WIDTH = 450;
@@ -300,6 +316,12 @@ public final class MainFrame extends JFrame {
         activityBar.addChangeListener(e -> {
             syncSidebarWidthForActivityTab();
             applyRightPane();
+            if (rightSideTabsOpen()) {
+                refreshOutlineAndFileFilter();
+            } else {
+                outlineTimer.stop();
+                structureRevealTimer.stop();
+            }
         });
 
         JPanel root = new JPanel(new BorderLayout());
@@ -445,6 +467,13 @@ public final class MainFrame extends JFrame {
             gitPanel.refresh();
         }));
         view.add(item("Refresh Explorer", KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> fileTree.refresh()));
+        view.addSeparator();
+        rightSideTabsMenuItem = new JCheckBoxMenuItem("Right Side Tabs", rightSideTabsVisible);
+        rightSideTabsMenuItem.setToolTipText("Show FileFilter / Java / JakartaEE (hidden = no outline or filter work)");
+        rightSideTabsMenuItem.setAccelerator(
+                KeyStroke.getKeyStroke(KeyEvent.VK_B, InputEvent.CTRL_DOWN_MASK | InputEvent.ALT_DOWN_MASK));
+        rightSideTabsMenuItem.addActionListener(e -> setRightSideTabsVisible(rightSideTabsMenuItem.isSelected()));
+        view.add(rightSideTabsMenuItem);
         view.addSeparator();
         view.add(item("Zoom In", KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, InputEvent.CTRL_DOWN_MASK), e -> zoomEditor(+1)));
         view.add(item("Zoom Out", KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK), e -> zoomEditor(-1)));
@@ -647,12 +676,18 @@ public final class MainFrame extends JFrame {
                 fileTree.reveal(file);
             }
             persistOpenEditors();
-            refreshOutlineAndFileFilter();
+            if (rightSideTabsOpen()) {
+                refreshOutlineAndFileFilter();
+            }
         });
-        editors.setOnTextChanged(editor -> outlineTimer.restart());
+        editors.setOnTextChanged(editor -> {
+            if (rightSideTabsOpen()) {
+                outlineTimer.restart();
+            }
+        });
         structureRevealTimer.setRepeats(false);
         editors.setOnCaretLineChanged(editor -> {
-            if (editor != null && !editor.isVirtual()) {
+            if (rightSideTabsOpen() && editor != null && !editor.isVirtual()) {
                 structureRevealTimer.restart();
             }
         });
@@ -851,9 +886,38 @@ public final class MainFrame extends JFrame {
         return activityBar.getSelectedComponent() == fileTree;
     }
 
-    /** FileFilter / Java / JakartaEE: shown for Explorer and Search. */
+    /** FileFilter / Java / JakartaEE: shown for Explorer and Search when the user left them on. */
     private boolean rightSideTabsOpen() {
-        return explorerOpen() || searchOpen();
+        return rightSideTabsVisible && (explorerOpen() || searchOpen());
+    }
+
+    private void setRightSideTabsVisible(boolean visible) {
+        if (rightSideTabsVisible == visible) {
+            return;
+        }
+        rightSideTabsVisible = visible;
+        PREFS.putBoolean(KEY_RIGHT_SIDE_TABS, visible);
+        if (rightSideTabsMenuItem != null) {
+            rightSideTabsMenuItem.setSelected(visible);
+        }
+        if (!visible) {
+            outlineTimer.stop();
+            structureRevealTimer.stop();
+            // Cancel in-flight outline / Jakarta work and drop panel state.
+            outlineGeneration++;
+            jakartaGeneration++;
+            fileFilterPanel.showMessage("Hidden");
+            javaOutlinePanel.showMessage("Hidden");
+            jakartaEePanel.showMessage("Hidden");
+            jakartaEePanel.setAnalyzeEnabled(true);
+        }
+        applyRightPane();
+        if (rightSideTabsOpen()) {
+            refreshOutlineAndFileFilter();
+            statusBar.setLeft("Right side tabs shown");
+        } else if (!visible) {
+            statusBar.setLeft("Right side tabs hidden");
+        }
     }
 
     /** Right tabs while Explorer or Search is selected. History stays if it was opened. */
@@ -943,11 +1007,17 @@ public final class MainFrame extends JFrame {
     }
 
     private void refreshOutlineAndFileFilter() {
+        if (!rightSideTabsOpen()) {
+            return;
+        }
         refreshOutline();
         refreshFileFilter();
     }
 
     private void refreshOutline() {
+        if (!rightSideTabsOpen()) {
+            return;
+        }
         outlineGeneration++;
         CodeEditorPane editor = editors.getActiveEditor();
         if (editor == null || editor.isVirtual()) {
@@ -958,6 +1028,9 @@ public final class MainFrame extends JFrame {
     }
 
     private void refreshFileFilter() {
+        if (!rightSideTabsOpen()) {
+            return;
+        }
         CodeEditorPane editor = editors.getActiveEditor();
         if (editor == null || editor.isVirtual()) {
             fileFilterPanel.showMessage("Open a file");
@@ -968,7 +1041,7 @@ public final class MainFrame extends JFrame {
 
     /** Shows the outline / FileFilter as soon as a file is clicked, before the editor tab opens. */
     private void previewOutline(Path path) {
-        if (path == null) {
+        if (!rightSideTabsOpen() || path == null) {
             return;
         }
         String name = path.getFileName() == null ? "" : path.getFileName().toString();
@@ -1059,6 +1132,9 @@ public final class MainFrame extends JFrame {
     }
 
     private void analyzeJakartaEe() {
+        if (!rightSideTabsOpen()) {
+            return;
+        }
         CodeEditorPane editor = editors.getActiveEditor();
         if (editor == null || editor.isVirtual()) {
             jakartaGeneration++;
