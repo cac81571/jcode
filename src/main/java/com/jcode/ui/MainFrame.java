@@ -571,12 +571,6 @@ public final class MainFrame extends JFrame {
                         || !opened.toAbsolutePath().normalize().equals(path.toAbsolutePath().normalize())) {
                     return;
                 }
-                editor.highlightAllMatches(
-                        source.lastQuery(),
-                        source.isMatchCase(),
-                        source.isWholeWord(),
-                        source.isRegex()
-                );
                 editor.highlightRange(match.lineNumber(), match.startColumn(), match.endColumn());
             });
         });
@@ -731,6 +725,7 @@ public final class MainFrame extends JFrame {
         dialog.setVisible(true);
     }
 
+    @SuppressWarnings("unused") // query flags retained for SearchResultsTablePanel.RowOpener
     private void openSearchTableRow(
             TableRow row, String query, boolean matchCase, boolean wholeWord, boolean regex
     ) {
@@ -744,9 +739,6 @@ public final class MainFrame extends JFrame {
                     || !active.getFile().toAbsolutePath().normalize()
                     .equals(row.file().toAbsolutePath().normalize())) {
                 return;
-            }
-            if (query != null && !query.isEmpty()) {
-                active.highlightAllMatches(query, matchCase, wholeWord, regex);
             }
             if (row.match() != null) {
                 active.highlightRange(
