@@ -32,8 +32,10 @@ import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
+import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
+import javax.swing.JTextField;
 import javax.swing.JMenu;
 import javax.swing.JRootPane;
 import javax.swing.JMenuBar;
@@ -57,6 +59,7 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.IntConsumer;
@@ -575,7 +578,7 @@ public final class MainFrame extends JFrame {
         projectPanel.setOnOpenProjectInExplorer(() -> activityBar.setSelectedComponent(fileTree));
         projectPanel.setOnOpenProjectInSearch(this::openProjectInSearch);
         projectPanel.setOnOpenProjectQuickOpen(this::openProjectQuickOpen);
-        projectPanel.setOnBrowseFolder(this::openFolder);
+        projectPanel.setOnBrowseFolder(this::openFolderByPath);
         projectPanel.setOnForgetProject(this::forgetProject);
         projectPanel.setOnProjectNamesChanged(() -> fileTree.refreshProjects(workspaceRoot));
         searchTabs.setOnFileSetsChanged(fileTree::refreshFileSets);
@@ -721,6 +724,78 @@ public final class MainFrame extends JFrame {
         chooser.setDialogTitle("Open Folder");
         if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             openWorkspace(chooser.getSelectedFile().toPath());
+        }
+    }
+
+    /** Project tab: type a folder path instead of opening the slow folder chooser. */
+    private void openFolderByPath() {
+        String typed = "";
+        while (true) {
+            String input = promptFolderPath(typed);
+            if (input == null) {
+                return;
+            }
+            Path folder = parseExistingDirectory(input);
+            if (folder != null) {
+                openWorkspace(folder);
+                return;
+            }
+            JOptionPane.showMessageDialog(this,
+                    "Folder not found:\n" + input.trim(),
+                    "Add Project",
+                    JOptionPane.WARNING_MESSAGE);
+            typed = input;
+        }
+    }
+
+    private String promptFolderPath(String initial) {
+        JTextField field = new JTextField(initial == null ? "" : initial, 48);
+        field.setToolTipText("Folder path");
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(field, BorderLayout.CENTER);
+
+        JOptionPane pane = new JOptionPane(
+                panel, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION);
+        JDialog dialog = pane.createDialog(this, "Add Project");
+        field.addActionListener(e -> {
+            pane.setValue(JOptionPane.OK_OPTION);
+            dialog.setVisible(false);
+        });
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                field.requestFocusInWindow();
+                field.selectAll();
+            }
+        });
+        dialog.setVisible(true);
+        dialog.dispose();
+
+        Object value = pane.getValue();
+        if (!(value instanceof Integer choice) || choice != JOptionPane.OK_OPTION) {
+            return null;
+        }
+        return field.getText();
+    }
+
+    private static Path parseExistingDirectory(String text) {
+        if (text == null) {
+            return null;
+        }
+        String trimmed = text.trim();
+        if (trimmed.length() >= 2
+                && ((trimmed.startsWith("\"") && trimmed.endsWith("\""))
+                || (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        try {
+            Path path = Path.of(trimmed).toAbsolutePath().normalize();
+            return Files.isDirectory(path) ? path : null;
+        } catch (InvalidPathException ex) {
+            return null;
         }
     }
 

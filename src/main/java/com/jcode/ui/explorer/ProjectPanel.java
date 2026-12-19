@@ -54,7 +54,7 @@ public final class ProjectPanel extends JPanel {
     private final JComboBox<String> projectFilterField = new JComboBox<>(projectFilterHistory);
     private final ProjectTableModel projectTableModel = new ProjectTableModel();
     private final JTable projectTable = new JTable(projectTableModel);
-    private final JButton browseProjectBtn = new JButton("Open Folder…");
+    private final JButton browseProjectBtn = new JButton("Add Project…");
     private final JButton removeProjectBtn = new JButton("Remove");
 
     private Path appliedProject;
@@ -92,7 +92,7 @@ public final class ProjectPanel extends JPanel {
         projectActions.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
         browseProjectBtn.setMargin(new Insets(2, 8, 2, 8));
         removeProjectBtn.setMargin(new Insets(2, 8, 2, 8));
-        browseProjectBtn.setToolTipText("Choose a folder to open as a project");
+        browseProjectBtn.setToolTipText("Enter a folder path to add as a project");
         removeProjectBtn.setToolTipText("Remove selected folder from the list");
         browseProjectBtn.setFocusable(false);
         removeProjectBtn.setFocusable(false);
