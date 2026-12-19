@@ -189,9 +189,10 @@ Paths (UTF-8): project `.jcode/jakartaee.properties`, then user `~/.jcode/jakart
 
 ```
 ┌──────────┬─────────────────────────────┬────────────┐
-│ Explorer │  Editor tabs                │ JakartaEE  │
-│ Search   │  Find/Replace bar           │ (analyze)  │
-│ Git      │  RSyntaxTextArea            │            │
+│ Project  │  Editor tabs                │ JakartaEE  │
+│ Explorer │  Find/Replace bar           │ (analyze)  │
+│ Search   │  RSyntaxTextArea            │            │
+│ Git      │                             │            │
 ├──────────┴─────────────────────────────┴────────────┤
 │ Status bar                                          │
 └─────────────────────────────────────────────────────┘

@@ -17,6 +17,7 @@ import com.jcode.ui.editor.JakartaEePanel;
 import com.jcode.ui.editor.JavaOutlinePanel;
 import com.jcode.ui.explorer.FileHistoryPanel;
 import com.jcode.ui.explorer.FileTreePanel;
+import com.jcode.ui.explorer.ProjectPanel;
 import com.jcode.ui.explorer.QuickOpenDialog;
 import com.jcode.ui.git.GitPanel;
 import com.jcode.ui.search.FindReplaceBar;
@@ -66,6 +67,7 @@ public final class MainFrame extends JFrame {
     private static final Preferences PREFS = Preferences.userNodeForPackage(MainFrame.class);
     private static final String KEY_RIGHT_SIDE_TABS = "ui.rightSideTabsVisible";
 
+    private final ProjectPanel projectPanel = new ProjectPanel();
     private final FileTreePanel fileTree = new FileTreePanel();
     private final EditorTabManager editors = new EditorTabManager();
     private final SearchTabs searchTabs = new SearchTabs(fileTree::getRoot);
@@ -151,6 +153,8 @@ public final class MainFrame extends JFrame {
         Path last = RecentItems.lastFolder();
         if (last != null) {
             openWorkspace(last);
+        } else {
+            activityBar.setSelectedComponent(projectPanel);
         }
     }
 
@@ -194,8 +198,9 @@ public final class MainFrame extends JFrame {
         }
         this.workspaceRoot = root;
         RecentItems.rememberFolder(root);
+        projectPanel.refreshProjects(root);
         fileTree.setRoot(root);
-        searchTabs.seedProjectIfEmpty(root);
+        searchTabs.applyProject(root);
         setTitle("jcode — " + root.getFileName());
         statusBar.setLeft(root.toString());
         refreshRecentMenu();
@@ -217,15 +222,16 @@ public final class MainFrame extends JFrame {
             }
             return;
         }
+        projectPanel.refreshProjects(workspaceRoot);
         fileTree.refreshProjects(workspaceRoot);
-        searchTabs.reloadProjectNames();
         refreshRecentMenu();
     }
 
     private void clearWorkspace() {
         workspaceRoot = null;
+        projectPanel.refreshProjects(null);
         fileTree.setRoot(null);
-        searchTabs.reloadProjectNames();
+        searchTabs.applyProject(null);
         setTitle("jcode");
         statusBar.setLeft("Please open a folder");
         refreshRecentMenu();
@@ -237,9 +243,11 @@ public final class MainFrame extends JFrame {
     }
 
     private void buildLayout() {
+        activityBar.addTab("Project", projectPanel);
         activityBar.addTab("Explorer", fileTree);
         activityBar.addTab("Search", searchTabs);
         activityBar.addTab("Git", gitPanel);
+        activityBar.setSelectedComponent(fileTree);
         activityBar.setPreferredSize(new Dimension(SIDEBAR_WIDTH, 600));
         activityBar.setMinimumSize(new Dimension(SIDEBAR_MIN_WIDTH, 200));
 
@@ -346,7 +354,7 @@ public final class MainFrame extends JFrame {
             applyGitColumnRatios();
         } else if (gitSidebarActive) {
             gitSidebarActive = false;
-            if (explorerOpen()) {
+            if (explorerOpen() || projectOpen()) {
                 applyExplorerColumnRatios();
             } else {
                 mainSplit.setDividerLocation(sidebarWidthBeforeGit);
@@ -354,7 +362,7 @@ public final class MainFrame extends JFrame {
                     ensureSearchSidebarWidth();
                 }
             }
-        } else if (explorerOpen()) {
+        } else if (explorerOpen() || projectOpen()) {
             applyExplorerColumnRatios();
         } else if (searchOpen()) {
             ensureSearchSidebarWidth();
@@ -388,11 +396,11 @@ public final class MainFrame extends JFrame {
 
     /** Explorer : editor : outline = 1 : 2 : 1. */
     private void applyExplorerColumnRatios() {
-        if (mainSplit == null || !explorerOpen()) {
+        if (mainSplit == null || !(explorerOpen() || projectOpen())) {
             return;
         }
         javax.swing.SwingUtilities.invokeLater(() -> {
-            if (!explorerOpen()) {
+            if (!(explorerOpen() || projectOpen())) {
                 return;
             }
             int total = mainSplit.getWidth();
@@ -453,6 +461,7 @@ public final class MainFrame extends JFrame {
         }));
 
         JMenu view = new JMenu("View");
+        view.add(item("Project", null, e -> activityBar.setSelectedComponent(projectPanel)));
         view.add(item("Explorer", KeyStroke.getKeyStroke(KeyEvent.VK_E, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), e -> activityBar.setSelectedComponent(fileTree)));
         view.add(item("Search", null, e -> {
             activityBar.setSelectedComponent(searchTabs);
@@ -562,12 +571,13 @@ public final class MainFrame extends JFrame {
         fileTree.setOnPreviewFile(this::previewOutline);
         fileTree.setOnShowFileHistory(this::showFileHistory);
         fileTree.setOnSearchDirectory(this::searchInDirectory);
-        fileTree.setOnSelectProject(this::openWorkspace);
-        fileTree.setOnOpenProjectInSearch(this::openProjectInSearch);
-        fileTree.setOnOpenProjectQuickOpen(this::openProjectQuickOpen);
-        fileTree.setOnBrowseFolder(this::openFolder);
-        fileTree.setOnForgetProject(this::forgetProject);
-        fileTree.setOnProjectNamesChanged(searchTabs::reloadProjectNames);
+        projectPanel.setOnSelectProject(this::openWorkspace);
+        projectPanel.setOnOpenProjectInExplorer(() -> activityBar.setSelectedComponent(fileTree));
+        projectPanel.setOnOpenProjectInSearch(this::openProjectInSearch);
+        projectPanel.setOnOpenProjectQuickOpen(this::openProjectQuickOpen);
+        projectPanel.setOnBrowseFolder(this::openFolder);
+        projectPanel.setOnForgetProject(this::forgetProject);
+        projectPanel.setOnProjectNamesChanged(() -> fileTree.refreshProjects(workspaceRoot));
         searchTabs.setOnFileSetsChanged(fileTree::refreshFileSets);
         searchTabs.setActiveFileSupplier(() -> {
             CodeEditorPane editor = editors.getActiveEditor();
@@ -726,8 +736,11 @@ public final class MainFrame extends JFrame {
         if (folder == null || !Files.isDirectory(folder)) {
             return;
         }
+        if (workspaceRoot == null || !workspaceRoot.equals(folder.toAbsolutePath().normalize())) {
+            openWorkspace(folder);
+        }
         activityBar.setSelectedComponent(searchTabs);
-        searchTabs.setSearchProject(folder);
+        searchTabs.applyProject(folder);
         searchTabs.focusSearch();
     }
 
@@ -739,7 +752,7 @@ public final class MainFrame extends JFrame {
     }
 
     private void showQuickOpen() {
-        Path initial = fileTree.preferredProjectPath();
+        Path initial = projectPanel.preferredProjectPath();
         if (initial == null) {
             List<Path> recent = RecentItems.folders();
             if (!recent.isEmpty()) {
@@ -886,6 +899,10 @@ public final class MainFrame extends JFrame {
         return activityBar.getSelectedComponent() == fileTree;
     }
 
+    private boolean projectOpen() {
+        return activityBar.getSelectedComponent() == projectPanel;
+    }
+
     /** FileFilter / Java / JakartaEE: shown for Explorer and Search when the user left them on. */
     private boolean rightSideTabsOpen() {
         return rightSideTabsVisible && (explorerOpen() || searchOpen());
@@ -940,7 +957,7 @@ public final class MainFrame extends JFrame {
             editorSplit.setResizeWeight(2.0 / 3.0);
             editorSplit.setRightComponent(sideSplit);
             javax.swing.SwingUtilities.invokeLater(() -> {
-                if (explorerOpen()) {
+                if (explorerOpen() || projectOpen()) {
                     applyExplorerColumnRatios();
                 } else {
                     balanceOutlineSplit();
@@ -953,7 +970,7 @@ public final class MainFrame extends JFrame {
             editorSplit.setResizeWeight(2.0 / 3.0);
             editorSplit.setRightComponent(rightSideTabs);
             javax.swing.SwingUtilities.invokeLater(() -> {
-                if (explorerOpen()) {
+                if (explorerOpen() || projectOpen()) {
                     applyExplorerColumnRatios();
                 } else {
                     balanceOutlineSplit();
@@ -1254,6 +1271,7 @@ public final class MainFrame extends JFrame {
     }
 
     private void refreshRecentMenu() {
+        projectPanel.refreshProjects(workspaceRoot);
         fileTree.refreshProjects(workspaceRoot);
         if (recentMenu == null) {
             return;
