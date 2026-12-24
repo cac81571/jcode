@@ -5,7 +5,6 @@ import com.jcode.service.LineFilters;
 import com.jcode.service.LineFilters.Row;
 import com.jcode.service.SearchHistory;
 import com.jcode.ui.RowSelection;
-import com.jcode.ui.TableColumns;
 import com.jcode.ui.ThemeManager;
 import com.jcode.ui.UiFonts;
 
@@ -89,7 +88,6 @@ public final class FileFilterPanel extends JPanel {
         showMethod.addActionListener(e -> {
             model.setShowMethod(showMethod.isSelected());
             configureColumns();
-            TableColumns.pack(table);
         });
 
         JPanel contextRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
@@ -226,6 +224,15 @@ public final class FileFilterPanel extends JPanel {
         applyFilter();
     }
 
+    JTable table() {
+        return table;
+    }
+
+    void setFilterText(String text) {
+        setComboEditorText(filterField, text);
+        applyFilter();
+    }
+
     public void showMessage(String message) {
         title.setText("FileFilter");
         source = "";
@@ -273,6 +280,7 @@ public final class FileFilterPanel extends JPanel {
             return;
         }
         table.getColumnModel().getColumn(0).setPreferredWidth(48);
+        table.getColumnModel().getColumn(0).setMinWidth(48);
         table.getColumnModel().getColumn(0).setMaxWidth(64);
         DefaultTableCellRenderer right = new DefaultTableCellRenderer();
         right.setHorizontalAlignment(SwingConstants.RIGHT);
@@ -280,7 +288,9 @@ public final class FileFilterPanel extends JPanel {
         int textColumn = model.showMethod ? 2 : 1;
         if (model.showMethod) {
             table.getColumnModel().getColumn(1).setPreferredWidth(100);
+            table.getColumnModel().getColumn(1).setMinWidth(64);
         }
+        table.getColumnModel().getColumn(textColumn).setPreferredWidth(220);
         table.getColumnModel().getColumn(textColumn).setCellRenderer(new TextHitRenderer(model));
     }
 
@@ -326,7 +336,6 @@ public final class FileFilterPanel extends JPanel {
         try {
             model.rows = rows == null ? List.of() : List.copyOf(rows);
             model.fireTableDataChanged();
-            TableColumns.pack(table);
         } finally {
             suppress = false;
         }

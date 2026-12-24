@@ -70,4 +70,34 @@ class SearchSidebarTreeTest {
         assertEquals(longLine, sidebar.resultTableCopyText(0));
         assertEquals("short", SearchSidebar.displayCell("short"));
     }
+
+    @Test
+    void resultFileNameFilterHidesOtherFilesAndClearRestoresThem() throws Exception {
+        AtomicReference<SearchSidebar> sidebarRef = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> sidebarRef.set(new SearchSidebar(() -> Path.of("."))));
+        SearchSidebar sidebar = sidebarRef.get();
+
+        Path foo = Path.of("src", "Foo.java").toAbsolutePath().normalize();
+        Path bar = Path.of("src", "Bar.java").toAbsolutePath().normalize();
+        SwingUtilities.invokeAndWait(() -> {
+            sidebar.resetResultTree();
+            sidebar.appendMatches(List.of(
+                    new SearchMatch(foo, 3, 1, 5, "File open"),
+                    new SearchMatch(foo, 8, 2, 6, "    File name"),
+                    new SearchMatch(bar, 1, 1, 5, "File")
+            ));
+            sidebar.setResultFileFilter("foo");
+        });
+
+        assertEquals(1, sidebar.modelFileCount());
+        assertEquals(2, sidebar.resultTableRowCount());
+        assertTrue(SearchSidebar.fileNameMatches(foo, "FOO"));
+        assertTrue(SearchSidebar.fileNameMatches(bar, "foo, bar"));
+
+        SwingUtilities.invokeAndWait(() -> sidebar.setResultFileFilter(""));
+        assertEquals(2, sidebar.modelFileCount());
+        assertEquals(3, sidebar.resultTableRowCount());
+        sidebar.expandAllResults();
+        assertEquals(5, sidebar.visibleResultRows());
+    }
 }

@@ -42,6 +42,8 @@ import javax.swing.JTree;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingWorker;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.text.JTextComponent;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
@@ -68,6 +70,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -109,6 +112,7 @@ public final class SearchSidebar extends JPanel {
     private final JTree resultsTree = new JTree(treeModel);
     private final ResultTableModel resultRows = new ResultTableModel();
     private final JTable resultsTable = new JTable(resultRows);
+    private final JTextField resultFileFilterField = new JTextField();
     private final CardLayout resultCards = new CardLayout();
     private final JPanel resultBody = new JPanel(resultCards);
     private final JToggleButton treeModeBtn = new JToggleButton("Tree", true);
@@ -145,7 +149,10 @@ public final class SearchSidebar extends JPanel {
 
     private List<SearchFileGroup> lastGroups = List.of();
     private List<SearchMatch> flatMatches = List.of();
+    /** Every hit from the last search, including files hidden by the result file-name filter. */
+    private final List<SearchMatch> storedMatches = new ArrayList<>();
     private String lastQuery = "";
+    private String lastSummarySuffix = "";
     /** Stable id so this search's editor/table tabs are not shared with other searches. */
     private String sessionKey = "1";
     private Consumer<String> onSearched = query -> {
@@ -358,11 +365,34 @@ public final class SearchSidebar extends JPanel {
         summaryRow.add(summaryStatus, BorderLayout.CENTER);
         summaryRow.add(resultTools, BorderLayout.EAST);
 
+        resultFileFilterField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Filter file name…");
+        resultFileFilterField.setToolTipText("Show only result files whose name contains this text. Comma-separated terms match any");
+        resultFileFilterField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                applyResultFileFilter();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                applyResultFileFilter();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                applyResultFileFilter();
+            }
+        });
+
+        JPanel resultHeader = new JPanel(new BorderLayout(0, 4));
+        resultHeader.add(summaryRow, BorderLayout.NORTH);
+        resultHeader.add(resultFileFilterField, BorderLayout.SOUTH);
+
         resultBody.add(new JScrollPane(resultsTree), "tree");
         resultBody.add(new JScrollPane(resultsTable), "table");
 
         JPanel resultsArea = new JPanel(new BorderLayout(0, 4));
-        resultsArea.add(summaryRow, BorderLayout.NORTH);
+        resultsArea.add(resultHeader, BorderLayout.NORTH);
         resultsArea.add(resultBody, BorderLayout.CENTER);
         resultsArea.add(saveFileSetRow, BorderLayout.SOUTH);
 
@@ -995,16 +1025,16 @@ public final class SearchSidebar extends JPanel {
     private void finishSearch(String query, WorkspaceSearch.Outcome outcome) {
         snapshotResults();
         lastQuery = query;
+        lastSummarySuffix = outcome == null || outcome.summarySuffix() == null ? "" : outcome.summarySuffix();
         int hits = lastGroups.stream().mapToInt(SearchFileGroup::hitCount).sum();
         if (outcome != null && outcome.cancelled()) {
-            summary.setText(hits == 0
+            summary.setText(hits == 0 && storedMatches.isEmpty()
                     ? "Cancelled"
-                    : "Cancelled · " + lastGroups.size() + " files · " + hits + " results");
+                    : "Cancelled · " + resultSummary(lastGroups.size(), hits, null));
         } else if (outcome != null && outcome.error() != null) {
             summary.setText("Search failed: " + outcome.error());
         } else {
-            String suffix = outcome == null ? null : outcome.summarySuffix();
-            summary.setText(resultSummary(lastGroups.size(), hits, suffix));
+            summary.setText(resultSummary(lastGroups.size(), hits, lastSummarySuffix));
         }
         setResultActionsEnabled(!lastGroups.isEmpty());
         replaceAllBtn.setEnabled(!lastGroups.isEmpty());
@@ -1021,15 +1051,18 @@ public final class SearchSidebar extends JPanel {
                 hits += group.hitCount();
             }
         }
-        String text = "Searching… " + rootNode.getChildCount() + " files · " + hits + " results";
+        String text = "Searching… " + resultSummary(rootNode.getChildCount(), hits, null);
         if (runningNote != null && !runningNote.isEmpty()) {
             text += " (" + runningNote + ")";
         }
         summary.setText(text);
     }
 
-    private static String resultSummary(int files, int hits, String suffix) {
+    private String resultSummary(int files, int hits, String suffix) {
         String text = files + " files · " + hits + " results";
+        if (!resultFileFilter().isEmpty() && !storedMatches.isEmpty()) {
+            text += " · filtered from " + storedFileCount() + " files · " + storedMatches.size() + " results";
+        }
         if (suffix != null && !suffix.isBlank()) {
             text += " (" + suffix + ")";
         }
@@ -1045,37 +1078,13 @@ public final class SearchSidebar extends JPanel {
             if (match == null || match.file() == null) {
                 continue;
             }
-            DefaultMutableTreeNode fileNode = fileNodes.get(match.file());
-            if (fileNode == null) {
-                SearchFileGroup group = new SearchFileGroup(match.file(), new ArrayList<>());
-                fileNode = new DefaultMutableTreeNode(group);
-                int index = fileInsertIndex(match.file());
-                rootNode.insert(fileNode, index);
-                treeModel.nodesWereInserted(rootNode, new int[]{index});
-                fileNodes.put(match.file(), fileNode);
-                // The new file node is still a leaf. expandPath is a no-op for leaves and
-                // does not expand the hidden root, so reveal the row via its parent instead.
-                resultsTree.makeVisible(new TreePath(fileNode.getPath()));
+            if (!rememberMatch(match)) {
+                continue;
             }
-            SearchFileGroup group = (SearchFileGroup) fileNode.getUserObject();
-            List<SearchMatch> list = group.matches();
-            int at = matchInsertIndex(list, match);
-            if (at < list.size()) {
-                SearchMatch existing = list.get(at);
-                if (existing.lineNumber() == match.lineNumber()
-                        && existing.startColumn() == match.startColumn()
-                        && existing.endColumn() == match.endColumn()) {
-                    continue;
-                }
+            if (!fileNameMatches(match.file(), resultFileFilter())) {
+                continue;
             }
-            list.add(at, match);
-            resultRows.add(match);
-            fileNode.insert(new DefaultMutableTreeNode(match), at);
-            treeModel.nodesWereInserted(fileNode, new int[]{at});
-            treeModel.nodeChanged(fileNode);
-            // Now that the file node has a child it is no longer a leaf, so this also
-            // expands the hidden root if clear/reload left it collapsed.
-            resultsTree.expandPath(new TreePath(fileNode.getPath()));
+            showMatch(match);
         }
         resultRows.fireAdded(tableFrom);
     }
@@ -1153,9 +1162,9 @@ public final class SearchSidebar extends JPanel {
         setSearching(false);
         snapshotResults();
         int hits = lastGroups.stream().mapToInt(SearchFileGroup::hitCount).sum();
-        summary.setText(hits == 0
+        summary.setText(hits == 0 && storedMatches.isEmpty()
                 ? "Cancelled"
-                : "Cancelled · " + lastGroups.size() + " files · " + hits + " results");
+                : "Cancelled · " + resultSummary(lastGroups.size(), hits, null));
         setResultActionsEnabled(!lastGroups.isEmpty());
         replaceAllBtn.setEnabled(!lastGroups.isEmpty());
     }
@@ -1371,13 +1380,121 @@ public final class SearchSidebar extends JPanel {
     private void clearResultsKeepingHistory() {
         lastGroups = List.of();
         flatMatches = List.of();
+        storedMatches.clear();
         lastQuery = "";
-        fileNodes.clear();
+        lastSummarySuffix = "";
+        clearVisibleResults();
         setResultActionsEnabled(false);
         replaceAllBtn.setEnabled(false);
+    }
+
+    private void clearVisibleResults() {
+        fileNodes.clear();
         rootNode.removeAllChildren();
         treeModel.reload(rootNode);
         resultRows.clear();
+    }
+
+    private void applyResultFileFilter() {
+        boolean expand = rootNode.getChildCount() > 0;
+        clearVisibleResults();
+        if (!storedMatches.isEmpty()) {
+            int tableFrom = resultRows.getRowCount();
+            for (SearchMatch match : storedMatches) {
+                if (fileNameMatches(match.file(), resultFileFilter())) {
+                    showMatch(match);
+                }
+            }
+            resultRows.fireAdded(tableFrom);
+        }
+        snapshotResults();
+        setResultActionsEnabled(!lastGroups.isEmpty());
+        replaceAllBtn.setEnabled(!lastGroups.isEmpty() && !searching);
+        if (expand || !lastGroups.isEmpty()) {
+            expandAll();
+        }
+        if (searching) {
+            updateRunningSummary();
+        } else if (!storedMatches.isEmpty()) {
+            int hits = lastGroups.stream().mapToInt(SearchFileGroup::hitCount).sum();
+            summary.setText(resultSummary(lastGroups.size(), hits, lastSummarySuffix));
+        }
+    }
+
+    private boolean rememberMatch(SearchMatch match) {
+        for (SearchMatch existing : storedMatches) {
+            if (existing.file().equals(match.file())
+                    && existing.lineNumber() == match.lineNumber()
+                    && existing.startColumn() == match.startColumn()
+                    && existing.endColumn() == match.endColumn()) {
+                return false;
+            }
+        }
+        storedMatches.add(match);
+        return true;
+    }
+
+    /** Inserts one already-stored hit into the visible tree and table. */
+    private void showMatch(SearchMatch match) {
+        DefaultMutableTreeNode fileNode = fileNodes.get(match.file());
+        if (fileNode == null) {
+            SearchFileGroup group = new SearchFileGroup(match.file(), new ArrayList<>());
+            fileNode = new DefaultMutableTreeNode(group);
+            int index = fileInsertIndex(match.file());
+            rootNode.insert(fileNode, index);
+            treeModel.nodesWereInserted(rootNode, new int[]{index});
+            fileNodes.put(match.file(), fileNode);
+            resultsTree.makeVisible(new TreePath(fileNode.getPath()));
+        }
+        SearchFileGroup group = (SearchFileGroup) fileNode.getUserObject();
+        List<SearchMatch> list = group.matches();
+        int at = matchInsertIndex(list, match);
+        if (at < list.size()) {
+            SearchMatch existing = list.get(at);
+            if (existing.lineNumber() == match.lineNumber()
+                    && existing.startColumn() == match.startColumn()
+                    && existing.endColumn() == match.endColumn()) {
+                return;
+            }
+        }
+        list.add(at, match);
+        resultRows.add(match);
+        fileNode.insert(new DefaultMutableTreeNode(match), at);
+        treeModel.nodesWereInserted(fileNode, new int[]{at});
+        treeModel.nodeChanged(fileNode);
+        resultsTree.expandPath(new TreePath(fileNode.getPath()));
+    }
+
+    private String resultFileFilter() {
+        String text = resultFileFilterField.getText();
+        return text == null ? "" : text.trim();
+    }
+
+    private int storedFileCount() {
+        return (int) storedMatches.stream().map(SearchMatch::file).distinct().count();
+    }
+
+    static boolean fileNameMatches(Path file, String filter) {
+        if (filter == null || filter.isBlank()) {
+            return true;
+        }
+        if (file == null) {
+            return false;
+        }
+        String name = file.getFileName() == null ? file.toString() : file.getFileName().toString();
+        String lower = name.toLowerCase(Locale.ROOT);
+        boolean anyTerm = false;
+        for (String part : filter.split("[,;]")) {
+            String term = part.trim().toLowerCase(Locale.ROOT);
+            if (term.isEmpty()) {
+                continue;
+            }
+            anyTerm = true;
+            if (lower.contains(term)) {
+                return true;
+            }
+        }
+        return !anyTerm;
     }
 
     private void expandAll() {
@@ -1411,6 +1528,14 @@ public final class SearchSidebar extends JPanel {
 
     int modelFileCount() {
         return rootNode.getChildCount();
+    }
+
+    int resultTableRowCount() {
+        return resultRows.getRowCount();
+    }
+
+    void setResultFileFilter(String filter) {
+        resultFileFilterField.setText(filter == null ? "" : filter);
     }
 
     private void collapseAll() {
