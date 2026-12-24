@@ -50,4 +50,24 @@ class SearchSidebarTreeTest {
         // 2 file rows + 3 match rows once every file node is expanded
         assertEquals(5, sidebar.visibleResultRows());
     }
+
+    @Test
+    void tableDisplayClipsLongLinesButCopyKeepsFullText() throws Exception {
+        AtomicReference<SearchSidebar> sidebarRef = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> sidebarRef.set(new SearchSidebar(() -> Path.of("."))));
+        SearchSidebar sidebar = sidebarRef.get();
+
+        String longLine = "running-" + "x".repeat(SearchSidebar.TABLE_CELL_DISPLAY_MAX + 80);
+        Path file = Path.of("src", "Minified.js").toAbsolutePath().normalize();
+        SwingUtilities.invokeAndWait(() -> {
+            sidebar.resetResultTree();
+            sidebar.appendMatches(List.of(new SearchMatch(file, 1, 1, 8, longLine)));
+        });
+
+        String displayed = sidebar.resultTableText(0);
+        assertTrue(displayed.length() <= SearchSidebar.TABLE_CELL_DISPLAY_MAX + 1);
+        assertTrue(displayed.endsWith("…"));
+        assertEquals(longLine, sidebar.resultTableCopyText(0));
+        assertEquals("short", SearchSidebar.displayCell("short"));
+    }
 }

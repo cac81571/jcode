@@ -250,7 +250,7 @@ public final class SearchResultsTablePanel extends JPanel {
                 if (col > 0) {
                     out.append('\t');
                 }
-                out.append(excelCell(model.getValueAt(row, col)));
+                out.append(excelCell(model.copyValueAt(row, col)));
             }
         }
         Toolkit.getDefaultToolkit().getSystemClipboard()
@@ -302,6 +302,35 @@ public final class SearchResultsTablePanel extends JPanel {
         return line.replace('\t', ' ').strip();
     }
 
+    /** Original characters kept for painting after {@link SearchSidebar#displayCell}. */
+    private static int visibleTextLength(String full, String displayed) {
+        if (full == null || full.isEmpty() || displayed == null || displayed.isEmpty()) {
+            return 0;
+        }
+        if (full.length() <= SearchSidebar.TABLE_CELL_DISPLAY_MAX) {
+            return Math.min(full.length(), displayed.length());
+        }
+        return displayed.endsWith("…") ? displayed.length() - 1 : displayed.length();
+    }
+
+    private static int[][] clipSpans(int[][] spans, int max) {
+        if (spans == null || spans.length == 0 || max <= 0) {
+            return new int[0][];
+        }
+        java.util.ArrayList<int[]> clipped = new java.util.ArrayList<>();
+        for (int[] span : spans) {
+            if (span == null || span.length < 2) {
+                continue;
+            }
+            int start = Math.max(0, span[0]);
+            int end = Math.min(max, span[1]);
+            if (start < end) {
+                clipped.add(new int[]{start, end});
+            }
+        }
+        return clipped.toArray(int[][]::new);
+    }
+
     /** Joined matched substrings for a row; empty for context-only lines. */
     private static String hitText(TableRow line) {
         if (line == null || line.text() == null || line.spans().length == 0) {
@@ -346,7 +375,7 @@ public final class SearchResultsTablePanel extends JPanel {
             if (line != null) {
                 setToolTipText((line.hit() ? "Hit  " : "Context  ")
                         + line.file().getFileName() + ":" + line.lineNumber()
-                        + "  " + compact(line.text()));
+                        + "  " + SearchSidebar.displayCell(compact(line.text())));
             } else {
                 setToolTipText(null);
             }
@@ -358,8 +387,9 @@ public final class SearchResultsTablePanel extends JPanel {
                 setForeground(tableForeground());
             }
             if (paintHits) {
-                plain = line == null || line.text() == null ? "" : line.text();
-                spans = line == null ? new int[0][] : line.spans();
+                String full = line == null || line.text() == null ? "" : line.text();
+                plain = SearchSidebar.displayCell(full);
+                spans = clipSpans(line == null ? new int[0][] : line.spans(), visibleTextLength(full, plain));
                 setText(spans.length > 0 ? null : plain);
             }
             return this;
@@ -442,6 +472,23 @@ public final class SearchResultsTablePanel extends JPanel {
             return rows.get(row);
         }
 
+        Object copyValueAt(int rowIndex, int columnIndex) {
+            TableRow line = rowAt(rowIndex);
+            if (line == null) {
+                return "";
+            }
+            return switch (columnIndex) {
+                case 0 -> rowIndex + 1;
+                case 1 -> fileName(line.file());
+                case 2 -> folderPath(line.file());
+                case 3 -> line.lineNumber();
+                case 4 -> line.hit() ? "●" : "";
+                case 5 -> hitText(line);
+                case 6 -> line.text() == null ? "" : line.text();
+                default -> "";
+            };
+        }
+
         @Override
         public int getRowCount() {
             return rows.size();
@@ -471,8 +518,8 @@ public final class SearchResultsTablePanel extends JPanel {
                 case 2 -> folderPath(line.file());
                 case 3 -> line.lineNumber();
                 case 4 -> line.hit() ? "●" : "";
-                case 5 -> hitText(line);
-                case 6 -> line.text() == null ? "" : line.text();
+                case 5 -> SearchSidebar.displayCell(hitText(line));
+                case 6 -> SearchSidebar.displayCell(line.text() == null ? "" : line.text());
                 default -> "";
             };
         }

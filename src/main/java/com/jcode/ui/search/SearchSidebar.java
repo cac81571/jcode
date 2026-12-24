@@ -80,6 +80,8 @@ import java.util.function.Supplier;
 public final class SearchSidebar extends JPanel {
 
     private static final int PATH_MAX = 36;
+    /** Table cells paint the whole string to clip it; minified lines can be 1MB+. */
+    static final int TABLE_CELL_DISPLAY_MAX = 512;
     private static final String FILE_SET_NONE = "(All files)";
 
     private final DefaultComboBoxModel<String> historyModel = new DefaultComboBoxModel<>();
@@ -469,7 +471,7 @@ public final class SearchSidebar extends JPanel {
                 if (col > 0) {
                     out.append('\t');
                 }
-                out.append(tsvCell(resultRows.getValueAt(row, col)));
+                out.append(tsvCell(resultRows.copyValueAt(row, col)));
             }
         }
         Toolkit.getDefaultToolkit().getSystemClipboard()
@@ -1521,7 +1523,7 @@ public final class SearchSidebar extends JPanel {
                 bg = selected ? new Color(60, 60, 60) : new Color(43, 43, 43);
             }
             setBackground(bg);
-            setToolTipText(match.lineNumber() + ": " + match.lineText());
+            setToolTipText(match.lineNumber() + ": " + displayCell(lineCell(match.lineText())));
         }
 
         @Override
@@ -1743,6 +1745,22 @@ public final class SearchSidebar extends JPanel {
             return rows.get(row);
         }
 
+        /** Full cell text for TSV copy. Display values may be clipped. */
+        Object copyValueAt(int rowIndex, int columnIndex) {
+            SearchMatch match = matchAt(rowIndex);
+            if (match == null) {
+                return "";
+            }
+            return switch (columnIndex) {
+                case 0 -> rowIndex + 1;
+                case 1 -> fileName(match.file());
+                case 2 -> match.lineNumber();
+                case 3 -> hitString(match);
+                case 4 -> lineCell(match.lineText());
+                default -> "";
+            };
+        }
+
         @Override
         public int getRowCount() {
             return rows.size();
@@ -1765,8 +1783,8 @@ public final class SearchSidebar extends JPanel {
                 case 0 -> rowIndex + 1;
                 case 1 -> fileName(match.file());
                 case 2 -> match.lineNumber();
-                case 3 -> hitString(match);
-                case 4 -> lineCell(match.lineText());
+                case 3 -> displayCell(hitString(match));
+                case 4 -> displayCell(lineCell(match.lineText()));
                 default -> "";
             };
         }
@@ -1778,6 +1796,31 @@ public final class SearchSidebar extends JPanel {
             Path name = file.getFileName();
             return name == null ? file.toString() : name.toString();
         }
+    }
+
+    /** Clips a table/tooltip string so Swing does not measure megabyte-long lines. */
+    static String displayCell(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        if (text.length() <= TABLE_CELL_DISPLAY_MAX) {
+            return text;
+        }
+        int end = TABLE_CELL_DISPLAY_MAX;
+        if (Character.isHighSurrogate(text.charAt(end - 1))) {
+            end--;
+        }
+        return text.substring(0, end) + "…";
+    }
+
+    String resultTableText(int row) {
+        Object value = resultRows.getValueAt(row, 4);
+        return value == null ? "" : value.toString();
+    }
+
+    String resultTableCopyText(int row) {
+        Object value = resultRows.copyValueAt(row, 4);
+        return value == null ? "" : value.toString();
     }
 
     private static String lineCell(String text) {
