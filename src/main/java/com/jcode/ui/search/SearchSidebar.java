@@ -1350,10 +1350,12 @@ public final class SearchSidebar extends JPanel {
             ));
             return;
         }
-        String report = SearchReportBuilder.build(lastQuery, resolveSearchRoot(), lastGroups, context);
+        SearchReportBuilder.EditorReport report = SearchReportBuilder.buildEditorReport(
+                lastQuery, resolveSearchRoot(), lastGroups, context);
         onOpenInEditor.accept(new SearchEditorRequest(
                 title,
-                report,
+                report.displayText(),
+                report.fullText(),
                 lastQuery,
                 matchCase.isSelected(),
                 wholeWord.isSelected(),
@@ -1428,6 +1430,7 @@ public final class SearchSidebar extends JPanel {
     public record SearchEditorRequest(
             String title,
             String content,
+            String fullContent,
             String query,
             boolean matchCase,
             boolean wholeWord,

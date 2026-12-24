@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Collectors;
 
 /**
  * Builds a ripgrep / VS Code Search Editor style report with ±N context lines.
@@ -21,14 +20,55 @@ public final class SearchReportBuilder {
     private SearchReportBuilder() {
     }
 
+    /** Source text shown in the Search Editor; longer lines are windowed so the editor stays responsive. */
+    public static final int DISPLAY_LINE_MAX = 512;
+
+    /** Full report for copy, plus the clipped text loaded into the editor. */
+    public record EditorReport(String fullText, String displayText) {
+    }
+
     public static String build(
             String query,
             Path workspaceRoot,
             List<SearchFileGroup> groups,
             int contextLines
     ) {
+        return buildEditorReport(query, workspaceRoot, groups, contextLines).fullText();
+    }
+
+    public static EditorReport buildEditorReport(
+            String query,
+            Path workspaceRoot,
+            List<SearchFileGroup> groups,
+            int contextLines
+    ) {
+        StringBuilder full = new StringBuilder();
+        StringBuilder display = new StringBuilder();
+        appendHeader(full, query, groups, contextLines);
+        appendHeader(display, query, groups, contextLines);
+
+        for (SearchFileGroup group : groups) {
+            String pathLine = "\n" + displayPath(group.file(), workspaceRoot) + ":\n";
+            full.append(pathLine);
+            display.append(pathLine);
+            try {
+                appendFileSection(full, display, group, Math.max(0, contextLines));
+            } catch (IOException ex) {
+                String error = "  (could not read file: " + ex.getMessage() + ")\n";
+                full.append(error);
+                display.append(error);
+            }
+        }
+        return new EditorReport(full.toString(), display.toString());
+    }
+
+    private static void appendHeader(
+            StringBuilder out,
+            String query,
+            List<SearchFileGroup> groups,
+            int contextLines
+    ) {
         int hits = groups.stream().mapToInt(SearchFileGroup::hitCount).sum();
-        StringBuilder out = new StringBuilder();
         out.append(hits).append(" results - ").append(groups.size()).append(" files");
         if (query != null && !query.isBlank()) {
             out.append("    query: ").append(query);
@@ -37,17 +77,6 @@ public final class SearchReportBuilder {
             out.append("    context: ±").append(contextLines);
         }
         out.append('\n');
-
-        for (SearchFileGroup group : groups) {
-            out.append('\n');
-            out.append(displayPath(group.file(), workspaceRoot)).append(":\n");
-            try {
-                appendFileSection(out, group, Math.max(0, contextLines));
-            } catch (IOException ex) {
-                out.append("  (could not read file: ").append(ex.getMessage()).append(")\n");
-            }
-        }
-        return out.toString();
     }
 
     /**
@@ -158,22 +187,29 @@ public final class SearchReportBuilder {
         return merged.toArray(int[][]::new);
     }
 
-    private static void appendFileSection(StringBuilder out, SearchFileGroup group, int context)
-            throws IOException {
+    private static void appendFileSection(
+            StringBuilder full,
+            StringBuilder display,
+            SearchFileGroup group,
+            int context
+    ) throws IOException {
         String content = SearchService.readText(group.file());
         if (content == null) {
             content = "";
         }
         List<String> lines = List.of(content.split("\n", -1));
-        Set<Integer> hitLines = group.matches().stream()
-                .map(SearchMatch::lineNumber)
-                .collect(Collectors.toCollection(TreeSet::new));
+        Map<Integer, List<SearchMatch>> hitsByLine = new LinkedHashMap<>();
+        for (SearchMatch match : group.matches()) {
+            hitsByLine.computeIfAbsent(match.lineNumber(), k -> new ArrayList<>()).add(match);
+        }
+        Set<Integer> hitLines = new TreeSet<>(hitsByLine.keySet());
 
         List<int[]> ranges = mergeRanges(hitLines, context, lines.size());
         boolean first = true;
         for (int[] range : ranges) {
             if (!first) {
-                out.append('\n');
+                full.append('\n');
+                display.append('\n');
             }
             first = false;
             for (int lineNo = range[0]; lineNo <= range[1]; lineNo++) {
@@ -182,10 +218,63 @@ public final class SearchReportBuilder {
                     text = text.substring(0, text.length() - 1);
                 }
                 boolean hit = hitLines.contains(lineNo);
-                out.append(String.format(java.util.Locale.ROOT, "%6d%s %s%n",
+                full.append(String.format(java.util.Locale.ROOT, "%6d%s %s%n",
                         lineNo, hit ? ":" : " ", text));
+                display.append(String.format(java.util.Locale.ROOT, "%6d%s %s%n",
+                        lineNo, hit ? ":" : " ", displaySourceLine(text, hitsByLine.get(lineNo))));
             }
         }
+    }
+
+    /**
+     * Keeps short lines intact. Long hit lines stay windowed around the match so the
+     * query remains visible; long context lines keep a prefix.
+     */
+    static String displaySourceLine(String text, List<SearchMatch> hits) {
+        if (text == null || text.isEmpty() || text.length() <= DISPLAY_LINE_MAX) {
+            return text == null ? "" : text;
+        }
+        int windowStart = 0;
+        int windowEnd = Math.min(text.length(), DISPLAY_LINE_MAX);
+        if (hits != null && !hits.isEmpty()) {
+            int minStart = text.length();
+            int maxEnd = 0;
+            for (SearchMatch hit : hits) {
+                if (hit == null) {
+                    continue;
+                }
+                int start = Math.max(0, hit.startColumn() - 1);
+                int end = Math.min(text.length(), Math.max(start, hit.endColumn() - 1));
+                minStart = Math.min(minStart, start);
+                maxEnd = Math.max(maxEnd, end);
+            }
+            if (minStart > maxEnd) {
+                minStart = 0;
+                maxEnd = 0;
+            }
+            int span = maxEnd - minStart;
+            if (span >= DISPLAY_LINE_MAX) {
+                windowStart = Math.min(minStart, Math.max(0, text.length() - DISPLAY_LINE_MAX));
+                windowEnd = Math.min(text.length(), windowStart + DISPLAY_LINE_MAX);
+            } else {
+                int pad = Math.max(0, (DISPLAY_LINE_MAX - span) / 2);
+                windowStart = Math.max(0, minStart - pad);
+                windowEnd = Math.min(text.length(), windowStart + DISPLAY_LINE_MAX);
+                if (windowEnd - windowStart < DISPLAY_LINE_MAX) {
+                    windowStart = Math.max(0, windowEnd - DISPLAY_LINE_MAX);
+                }
+            }
+        }
+        if (windowEnd > windowStart && Character.isHighSurrogate(text.charAt(windowEnd - 1))) {
+            windowEnd--;
+        }
+        if (windowStart > 0 && windowStart < text.length() && Character.isLowSurrogate(text.charAt(windowStart))) {
+            windowStart++;
+        }
+        String slice = text.substring(windowStart, windowEnd);
+        String prefix = windowStart > 0 ? "…" : "";
+        String suffix = windowEnd < text.length() ? "…" : "";
+        return prefix + slice + suffix;
     }
 
     /**

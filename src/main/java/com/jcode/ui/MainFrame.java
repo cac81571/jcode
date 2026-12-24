@@ -620,6 +620,7 @@ public final class MainFrame extends JFrame {
             try {
                 CodeEditorPane pane = editors.openVirtual(
                         request.title(), request.content(), "search-" + request.sessionKey());
+                pane.keepSearchReportCopy(request.fullContent(), request.content());
                 pane.highlightSearchReport(
                         request.query(),
                         request.matchCase(),

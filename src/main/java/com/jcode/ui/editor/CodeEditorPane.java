@@ -12,14 +12,20 @@ import org.fife.ui.rsyntaxtextarea.Theme;
 import org.fife.ui.rtextarea.RTextScrollPane;
 import org.fife.ui.rtextarea.SmartHighlightPainter;
 
+import javax.swing.AbstractAction;
+import javax.swing.Action;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultEditorKit;
 import javax.swing.text.DocumentFilter;
 import javax.swing.text.Highlighter;
 import java.awt.Color;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseWheelEvent;
 import java.awt.event.MouseWheelListener;
@@ -48,6 +54,10 @@ public final class CodeEditorPane {
     private final List<Object> matchHighlights = new ArrayList<>();
     private final List<Object> lineHighlights = new ArrayList<>();
     private Object jumpHighlight;
+    /** Full Search Editor report; display text may clip long lines. */
+    private String searchReportFull;
+    private String searchReportDisplay;
+    private boolean searchCopyInstalled;
     private Runnable onTextChanged = () -> {
     };
     private java.util.function.IntConsumer onCaretLineChanged = line -> {
@@ -109,6 +119,9 @@ public final class CodeEditorPane {
             });
         }
         textArea.addCaretListener(e -> notifyCaretLineChanged());
+        if (virtual) {
+            installSearchReportCopy();
+        }
 
         this.scrollPane = new RTextScrollPane(textArea);
         scrollPane.setLineNumbersEnabled(true);
@@ -150,10 +163,22 @@ public final class CodeEditorPane {
 
     public void replaceContent(String content) {
         clearCustomHighlights();
+        searchReportFull = null;
+        searchReportDisplay = null;
         textArea.setText(content == null ? "" : content);
         textArea.setCaretPosition(0);
         lastSavedText = textArea.getText();
         dirty = false;
+    }
+
+    /**
+     * Remembers the unclipped Search Editor report so Copy can restore full lines
+     * after the editor loaded a display-clipped version.
+     */
+    public void keepSearchReportCopy(String fullText, String displayText) {
+        searchReportFull = fullText;
+        searchReportDisplay = displayText == null ? textArea.getText() : displayText;
+        installSearchReportCopy();
     }
 
     /** Reload file from disk (used after workspace replace). Skips virtual tabs. */
@@ -565,5 +590,101 @@ public final class CodeEditorPane {
         if (name.endsWith(".go")) return SyntaxConstants.SYNTAX_STYLE_GO;
         if (name.endsWith(".rs")) return SyntaxConstants.SYNTAX_STYLE_RUST;
         return SyntaxConstants.SYNTAX_STYLE_NONE;
+    }
+
+    private void installSearchReportCopy() {
+        if (searchCopyInstalled) {
+            return;
+        }
+        Action original = textArea.getActionMap().get(DefaultEditorKit.copyAction);
+        textArea.getActionMap().put(DefaultEditorKit.copyAction, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (copySearchReportSelection()) {
+                    return;
+                }
+                if (original != null) {
+                    original.actionPerformed(e);
+                }
+            }
+        });
+        searchCopyInstalled = true;
+    }
+
+    /** Copies the Search Editor selection, restoring clipped lines from the full report. */
+    private boolean copySearchReportSelection() {
+        if (searchReportFull == null || searchReportDisplay == null) {
+            return false;
+        }
+        if (!textArea.getText().equals(searchReportDisplay)) {
+            return false;
+        }
+        int selStart = textArea.getSelectionStart();
+        int selEnd = textArea.getSelectionEnd();
+        if (selStart == selEnd) {
+            return false;
+        }
+        String expanded = expandSearchReportCopy(searchReportDisplay, searchReportFull, selStart, selEnd);
+        if (expanded == null) {
+            return false;
+        }
+        Toolkit.getDefaultToolkit().getSystemClipboard()
+                .setContents(new StringSelection(expanded), null);
+        return true;
+    }
+
+    /**
+     * Maps a display selection back onto the full report. Whole display lines copy
+     * the original line; a partial selection keeps the visible substring.
+     *
+     * @return expanded copy text, or {@code null} when line counts do not match
+     */
+    static String expandSearchReportCopy(String displayed, String full, int selStart, int selEnd) {
+        if (displayed == null || full == null) {
+            return null;
+        }
+        int start = Math.max(0, Math.min(selStart, selEnd));
+        int end = Math.min(displayed.length(), Math.max(selStart, selEnd));
+        if (start >= end) {
+            return "";
+        }
+        String[] displayLines = displayed.split("\n", -1);
+        String[] fullLines = full.split("\n", -1);
+        if (displayLines.length != fullLines.length) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        int lineStart = 0;
+        boolean wrote = false;
+        boolean trailingNewline = false;
+        for (int i = 0; i < displayLines.length; i++) {
+            String displayLine = displayLines[i];
+            int lineEnd = lineStart + displayLine.length();
+            boolean hasNewline = i < displayLines.length - 1;
+            int segmentEnd = hasNewline ? lineEnd + 1 : lineEnd;
+            boolean overlaps = end > lineStart && start < segmentEnd;
+            if (overlaps) {
+                if (wrote) {
+                    out.append('\n');
+                }
+                boolean wholeLine = start <= lineStart && end >= lineEnd;
+                if (wholeLine) {
+                    out.append(fullLines[i]);
+                } else {
+                    int from = Math.max(start, lineStart);
+                    int to = Math.min(end, lineEnd);
+                    if (from < to) {
+                        out.append(displayed, from, to);
+                    }
+                }
+                wrote = true;
+                trailingNewline = hasNewline && end > lineEnd;
+            }
+            lineStart = segmentEnd;
+        }
+        if (wrote && trailingNewline) {
+            out.append('\n');
+        }
+        return out.toString();
     }
 }
