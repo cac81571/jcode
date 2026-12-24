@@ -109,13 +109,33 @@ public final class SearchService {
             String excludeDirs,
             BooleanSupplier cancelled
     ) throws IOException {
+        return findInWorkspace(
+                root, query, matchCase, wholeWord, regex,
+                includeFiles, includeDirs, excludeFiles, excludeDirs, null, null, cancelled);
+    }
+
+    public static List<SearchMatch> findInWorkspace(
+            Path root,
+            String query,
+            boolean matchCase,
+            boolean wholeWord,
+            boolean regex,
+            String includeFiles,
+            String includeDirs,
+            String excludeFiles,
+            String excludeDirs,
+            String includeExts,
+            String excludeExts,
+            BooleanSupplier cancelled
+    ) throws IOException {
         if (root == null || !Files.isDirectory(root) || query == null || query.isEmpty()) {
             return List.of();
         }
         BooleanSupplier stop = cancelled == null ? () -> false : cancelled;
 
         Pattern pattern = compile(query, matchCase, wholeWord, regex);
-        FilePathFilter pathFilter = FilePathFilter.parse(includeFiles, includeDirs, excludeFiles, excludeDirs);
+        FilePathFilter pathFilter = FilePathFilter.parse(
+                includeFiles, includeDirs, excludeFiles, excludeDirs, includeExts, excludeExts);
         Path absoluteRoot = root.toAbsolutePath().normalize();
 
         List<Path> files = new ArrayList<>();
@@ -199,12 +219,33 @@ public final class SearchService {
             String excludeDirs,
             BooleanSupplier cancelled
     ) {
+        return findInFiles(
+                files, projectRoot, query, matchCase, wholeWord, regex,
+                includeFiles, includeDirs, excludeFiles, excludeDirs, null, null, cancelled);
+    }
+
+    public static List<SearchMatch> findInFiles(
+            List<Path> files,
+            Path projectRoot,
+            String query,
+            boolean matchCase,
+            boolean wholeWord,
+            boolean regex,
+            String includeFiles,
+            String includeDirs,
+            String excludeFiles,
+            String excludeDirs,
+            String includeExts,
+            String excludeExts,
+            BooleanSupplier cancelled
+    ) {
         if (files == null || files.isEmpty() || query == null || query.isEmpty()) {
             return List.of();
         }
         BooleanSupplier stop = cancelled == null ? () -> false : cancelled;
         Pattern pattern = compile(query, matchCase, wholeWord, regex);
-        FilePathFilter pathFilter = FilePathFilter.parse(includeFiles, includeDirs, excludeFiles, excludeDirs);
+        FilePathFilter pathFilter = FilePathFilter.parse(
+                includeFiles, includeDirs, excludeFiles, excludeDirs, includeExts, excludeExts);
         Path filterRoot = projectRoot != null && Files.isDirectory(projectRoot)
                 ? projectRoot.toAbsolutePath().normalize()
                 : null;

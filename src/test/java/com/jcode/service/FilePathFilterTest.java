@@ -61,4 +61,24 @@ class FilePathFilterTest {
         assertFalse(withExt.accept(root, dao));
         assertFalse(withoutExt.accept(root, bean));
     }
+
+    @Test
+    void extIncludeAndExcludeMatchTheFinalExtension() throws Exception {
+        Path java = Files.writeString(root.resolve("A.java"), "x");
+        Path xml = Files.writeString(root.resolve("B.xml"), "x");
+        Path nested = Files.writeString(Files.createDirectories(root.resolve("src")).resolve("C.JAVA"), "x");
+
+        FilePathFilter includeJava = FilePathFilter.parse(null, null, null, null, "*.java", null);
+        FilePathFilter excludeXml = FilePathFilter.parse(null, null, null, null, null, ".xml");
+        FilePathFilter javaFilesAndXmlExt = FilePathFilter.parse("*.java", null, null, null, "xml", null);
+
+        assertTrue(includeJava.accept(root, java));
+        assertTrue(includeJava.accept(root, nested));
+        assertFalse(includeJava.accept(root, xml));
+        assertTrue(excludeXml.accept(root, java));
+        assertFalse(excludeXml.accept(root, xml));
+        assertFalse(javaFilesAndXmlExt.accept(root, java));
+        assertFalse(javaFilesAndXmlExt.accept(root, xml));
+        assertTrue(includeJava.hasFileIncludes());
+    }
 }

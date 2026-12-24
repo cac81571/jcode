@@ -31,6 +31,8 @@ public final class WorkspaceSearch {
             String includeDirs,
             String excludeFiles,
             String excludeDirs,
+            String includeExts,
+            String excludeExts,
             /** When non-null, search only these paths (FileSet / explicit file list). */
             List<Path> onlyFiles
     ) {
@@ -46,7 +48,23 @@ public final class WorkspaceSearch {
                 String excludeDirs
         ) {
             this(root, query, matchCase, wholeWord, regex,
-                    includeFiles, includeDirs, excludeFiles, excludeDirs, null);
+                    includeFiles, includeDirs, excludeFiles, excludeDirs, "", "", null);
+        }
+
+        public Request(
+                Path root,
+                String query,
+                boolean matchCase,
+                boolean wholeWord,
+                boolean regex,
+                String includeFiles,
+                String includeDirs,
+                String excludeFiles,
+                String excludeDirs,
+                List<Path> onlyFiles
+        ) {
+            this(root, query, matchCase, wholeWord, regex,
+                    includeFiles, includeDirs, excludeFiles, excludeDirs, "", "", onlyFiles);
         }
     }
 
@@ -150,6 +168,8 @@ public final class WorkspaceSearch {
                         request.includeDirs(),
                         request.excludeFiles(),
                         request.excludeDirs(),
+                        request.includeExts(),
+                        request.excludeExts(),
                         handle::isCancelled
                 );
             } else {
@@ -163,6 +183,8 @@ public final class WorkspaceSearch {
                         request.includeDirs(),
                         request.excludeFiles(),
                         request.excludeDirs(),
+                        request.includeExts(),
+                        request.excludeExts(),
                         handle::isCancelled
                 );
             }

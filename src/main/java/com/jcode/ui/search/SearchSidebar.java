@@ -90,15 +90,19 @@ public final class SearchSidebar extends JPanel {
     private final DefaultComboBoxModel<String> historyModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> includeFileHistoryModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> includeDirHistoryModel = new DefaultComboBoxModel<>();
+    private final DefaultComboBoxModel<String> includeExtHistoryModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> excludeFileHistoryModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> excludeDirHistoryModel = new DefaultComboBoxModel<>();
+    private final DefaultComboBoxModel<String> excludeExtHistoryModel = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> fileSetModel = new DefaultComboBoxModel<>();
     private final JComboBox<String> queryField = new JComboBox<>(historyModel);
     private final JTextField replaceField = new JTextField();
     private final JComboBox<String> includeFileField = new JComboBox<>(includeFileHistoryModel);
     private final JComboBox<String> includeDirField = new JComboBox<>(includeDirHistoryModel);
+    private final JComboBox<String> includeExtField = new JComboBox<>(includeExtHistoryModel);
     private final JComboBox<String> excludeFileField = new JComboBox<>(excludeFileHistoryModel);
     private final JComboBox<String> excludeDirField = new JComboBox<>(excludeDirHistoryModel);
+    private final JComboBox<String> excludeExtField = new JComboBox<>(excludeExtHistoryModel);
     private final JComboBox<String> fileSetField = new JComboBox<>(fileSetModel);
     private final JCheckBox matchCase = new JCheckBox("Match Case");
     private final JCheckBox wholeWord = new JCheckBox("Whole Word");
@@ -207,6 +211,18 @@ public final class SearchSidebar extends JPanel {
                 "Exclude",
                 SearchHistory.Kind.EXCLUDE_DIR,
                 "Clear Dir Exclude history");
+        configureFilter(
+                includeExtField,
+                "Extensions to include (comma-separated; empty = default text types). e.g. java, xml, *.xhtml",
+                "Include",
+                SearchHistory.Kind.INCLUDE_EXT,
+                "Clear Ext Include history");
+        configureFilter(
+                excludeExtField,
+                "Extensions to exclude (comma-separated). e.g. js, json",
+                "Exclude",
+                SearchHistory.Kind.EXCLUDE_EXT,
+                "Clear Ext Exclude history");
         reloadHistoryModel();
         reloadFilterHistoryModels();
         installHistoryPopup(queryField, SearchHistory.Kind.QUERY, "Clear search history");
@@ -227,6 +243,8 @@ public final class SearchSidebar extends JPanel {
         searchOnEnter(excludeFileField);
         searchOnEnter(includeDirField);
         searchOnEnter(excludeDirField);
+        searchOnEnter(includeExtField);
+        searchOnEnter(excludeExtField);
         searchOnEnter(((JSpinner.DefaultEditor) contextSpinner.getEditor()).getTextField());
         cancelBtn.setVisible(false);
         cancelBtn.setToolTipText("Cancel search (Esc)");
@@ -260,10 +278,12 @@ public final class SearchSidebar extends JPanel {
 
         JLabel fileTypeLabel = new JLabel("File");
         JLabel dirTypeLabel = new JLabel("Dir");
-        equalizeLabelWidth(fileTypeLabel, dirTypeLabel);
+        JLabel extTypeLabel = new JLabel("Ext");
+        equalizeLabelWidth(fileTypeLabel, dirTypeLabel, extTypeLabel);
 
         JPanel fileFilterRow = dualFilterRow(fileTypeLabel, includeFileField, excludeFileField);
         JPanel dirFilterRow = dualFilterRow(dirTypeLabel, includeDirField, excludeDirField);
+        JPanel extFilterRow = dualFilterRow(extTypeLabel, includeExtField, excludeExtField);
 
         tableViewBtn.setEnabled(false);
         editorViewBtn.setEnabled(false);
@@ -281,8 +301,6 @@ public final class SearchSidebar extends JPanel {
         tableModeBtn.addActionListener(e -> showResultMode(true));
 
         JPanel editorActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-        editorActions.add(treeModeBtn);
-        editorActions.add(tableModeBtn);
         editorActions.add(new JLabel("±"));
         editorActions.add(contextSpinner);
         editorActions.add(new JLabel("lines"));
@@ -294,6 +312,10 @@ public final class SearchSidebar extends JPanel {
         copyTsvBtn.setToolTipText("Copy table as tab-separated values");
         copyTsvBtn.setVisible(false);
         copyTsvBtn.addActionListener(e -> copyResultsTsv(null));
+
+        JPanel resultViewModes = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        resultViewModes.add(treeModeBtn);
+        resultViewModes.add(tableModeBtn);
 
         fileSetField.setEditable(false);
         fileSetField.setToolTipText("Limit search to a saved File Set");
@@ -320,19 +342,28 @@ public final class SearchSidebar extends JPanel {
         saveFileSetBtn.setEnabled(false);
         saveFileSetBtn.setToolTipText("Save search hit files as a named File Set");
         saveFileSetBtn.addActionListener(e -> saveHitFilesAsFileSet());
-        JPanel saveFileSetRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+
+        JPanel resultTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        resultTools.add(copyTsvBtn);
+        resultTools.add(foldBtns);
+
+        JPanel saveFileSetRow = new JPanel(new BorderLayout(4, 0));
         saveFileSetRow.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-        saveFileSetRow.add(saveFileSetBtn);
+        saveFileSetRow.add(saveFileSetBtn, BorderLayout.WEST);
+        saveFileSetRow.add(resultTools, BorderLayout.EAST);
 
         JPanel filterBlock = new JPanel();
         filterBlock.setLayout(new BoxLayout(filterBlock, BoxLayout.Y_AXIS));
         fileFilterRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         dirFilterRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        extFilterRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         scopeBlock.setAlignmentX(Component.LEFT_ALIGNMENT);
         editorActions.setAlignmentX(Component.LEFT_ALIGNMENT);
         filterBlock.add(fileFilterRow);
         filterBlock.add(Box.createVerticalStrut(4));
         filterBlock.add(dirFilterRow);
+        filterBlock.add(Box.createVerticalStrut(4));
+        filterBlock.add(extFilterRow);
         filterBlock.add(Box.createVerticalStrut(4));
         filterBlock.add(scopeBlock);
         filterBlock.add(Box.createVerticalStrut(4));
@@ -357,13 +388,8 @@ public final class SearchSidebar extends JPanel {
         summaryStatus.add(summary, BorderLayout.CENTER);
         summaryStatus.add(cancelBtn, BorderLayout.EAST);
 
-        JPanel resultTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-        resultTools.add(copyTsvBtn);
-        resultTools.add(foldBtns);
-
         JPanel summaryRow = new JPanel(new BorderLayout(4, 0));
         summaryRow.add(summaryStatus, BorderLayout.CENTER);
-        summaryRow.add(resultTools, BorderLayout.EAST);
 
         resultFileFilterField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Filter file name…");
         resultFileFilterField.setToolTipText("Show only result files whose name contains this text. Comma-separated terms match any");
@@ -384,9 +410,13 @@ public final class SearchSidebar extends JPanel {
             }
         });
 
+        JPanel resultFilterRow = new JPanel(new BorderLayout(4, 0));
+        resultFilterRow.add(resultFileFilterField, BorderLayout.CENTER);
+        resultFilterRow.add(resultViewModes, BorderLayout.EAST);
+
         JPanel resultHeader = new JPanel(new BorderLayout(0, 4));
         resultHeader.add(summaryRow, BorderLayout.NORTH);
-        resultHeader.add(resultFileFilterField, BorderLayout.SOUTH);
+        resultHeader.add(resultFilterRow, BorderLayout.SOUTH);
 
         resultBody.add(new JScrollPane(resultsTree), "tree");
         resultBody.add(new JScrollPane(resultsTable), "table");
@@ -481,6 +511,9 @@ public final class SearchSidebar extends JPanel {
         copyTsvBtn.setVisible(table);
         foldBtns.setVisible(!table);
         resultBody.revalidate();
+        if (saveFileSetBtn.getParent() != null) {
+            saveFileSetBtn.getParent().revalidate();
+        }
     }
 
     /** {@code viewRows} null copies every row. Rows are view indexes. */
@@ -738,8 +771,10 @@ public final class SearchSidebar extends JPanel {
     private void reloadFilterHistoryModels() {
         reloadComboHistory(includeFileField, includeFileHistoryModel, SearchHistory.Kind.INCLUDE_FILE);
         reloadComboHistory(includeDirField, includeDirHistoryModel, SearchHistory.Kind.INCLUDE_DIR);
+        reloadComboHistory(includeExtField, includeExtHistoryModel, SearchHistory.Kind.INCLUDE_EXT);
         reloadComboHistory(excludeFileField, excludeFileHistoryModel, SearchHistory.Kind.EXCLUDE_FILE);
         reloadComboHistory(excludeDirField, excludeDirHistoryModel, SearchHistory.Kind.EXCLUDE_DIR);
+        reloadComboHistory(excludeExtField, excludeExtHistoryModel, SearchHistory.Kind.EXCLUDE_EXT);
     }
 
     private static void reloadComboHistory(
@@ -860,21 +895,27 @@ public final class SearchSidebar extends JPanel {
 
         String includeFiles = comboText(includeFileField).trim();
         String includeDirs = comboText(includeDirField).trim();
+        String includeExts = comboText(includeExtField).trim();
         String excludeFiles = comboText(excludeFileField).trim();
         String excludeDirs = comboText(excludeDirField).trim();
+        String excludeExts = comboText(excludeExtField).trim();
 
         SearchHistory.remember(query);
         SearchHistory.remember(SearchHistory.Kind.INCLUDE_FILE, includeFiles);
         SearchHistory.remember(SearchHistory.Kind.INCLUDE_DIR, includeDirs);
+        SearchHistory.remember(SearchHistory.Kind.INCLUDE_EXT, includeExts);
         SearchHistory.remember(SearchHistory.Kind.EXCLUDE_FILE, excludeFiles);
         SearchHistory.remember(SearchHistory.Kind.EXCLUDE_DIR, excludeDirs);
+        SearchHistory.remember(SearchHistory.Kind.EXCLUDE_EXT, excludeExts);
         reloadHistoryModel();
         reloadFilterHistoryModels();
         queryField.getEditor().setItem(query);
         includeFileField.getEditor().setItem(includeFiles);
         includeDirField.getEditor().setItem(includeDirs);
+        includeExtField.getEditor().setItem(includeExts);
         excludeFileField.getEditor().setItem(excludeFiles);
         excludeDirField.getEditor().setItem(excludeDirs);
+        excludeExtField.getEditor().setItem(excludeExts);
 
         if (activeSearch != null) {
             activeSearch.cancel();
@@ -901,7 +942,8 @@ public final class SearchSidebar extends JPanel {
         final List<Path> scopedFiles = fileSetFiles;
         final Path searchRoot = root;
         final WorkspaceSearch.Request request = bufferSearch ? null : new WorkspaceSearch.Request(
-                searchRoot, query, mc, ww, rx, includeFiles, includeDirs, excludeFiles, excludeDirs, scopedFiles);
+                searchRoot, query, mc, ww, rx, includeFiles, includeDirs, excludeFiles, excludeDirs,
+                includeExts, excludeExts, scopedFiles);
 
         new SwingWorker<WorkspaceSearch.Outcome, List<SearchMatch>>() {
             @Override
@@ -918,6 +960,8 @@ public final class SearchSidebar extends JPanel {
                             includeDirs,
                             excludeFiles,
                             excludeDirs,
+                            includeExts,
+                            excludeExts,
                             query,
                             mc,
                             ww,
@@ -937,6 +981,8 @@ public final class SearchSidebar extends JPanel {
                             includeDirs,
                             excludeFiles,
                             excludeDirs,
+                            includeExts,
+                            excludeExts,
                             query,
                             mc,
                             ww,
@@ -993,6 +1039,8 @@ public final class SearchSidebar extends JPanel {
             String includeDirs,
             String excludeFiles,
             String excludeDirs,
+            String includeExts,
+            String excludeExts,
             String query,
             boolean matchCase,
             boolean wholeWord,
@@ -1000,7 +1048,8 @@ public final class SearchSidebar extends JPanel {
             WorkspaceSearch.Handle handle,
             Consumer<List<SearchMatch>> publish
     ) {
-        FilePathFilter filter = FilePathFilter.parse(includeFiles, includeDirs, excludeFiles, excludeDirs);
+        FilePathFilter filter = FilePathFilter.parse(
+                includeFiles, includeDirs, excludeFiles, excludeDirs, includeExts, excludeExts);
         for (ActiveFile target : targets) {
             if (handle.isCancelled()) {
                 return;

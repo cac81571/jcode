@@ -86,25 +86,34 @@ final class RipgrepCommand {
     private static void addGlobs(List<String> args, WorkspaceSearch.Request request) {
         List<String> fileIncludes = split(request.includeFiles());
         List<String> dirIncludes = split(request.includeDirs());
-        List<String> positive = new ArrayList<>();
-        if (fileIncludes.isEmpty() && dirIncludes.isEmpty()) {
-            for (String ext : SearchService.textExtensions()) {
-                positive.add("*." + ext);
-            }
-            positive.addAll(SearchService.specialTextFiles());
-        } else if (dirIncludes.isEmpty()) {
+        List<String> extIncludes = FilePathFilter.parseExts(request.includeExts());
+        List<String> fileGlobs = new ArrayList<>();
+        if (!fileIncludes.isEmpty()) {
             for (String pattern : fileIncludes) {
-                positive.add(toRgGlob(pattern));
+                fileGlobs.add(toRgGlob(pattern));
             }
-        } else if (fileIncludes.isEmpty()) {
+        } else if (!extIncludes.isEmpty()) {
+            for (String ext : extIncludes) {
+                fileGlobs.add("*." + ext);
+            }
+        } else if (dirIncludes.isEmpty()) {
+            for (String ext : SearchService.textExtensions()) {
+                fileGlobs.add("*." + ext);
+            }
+            fileGlobs.addAll(SearchService.specialTextFiles());
+        }
+        List<String> positive = new ArrayList<>();
+        if (dirIncludes.isEmpty()) {
+            positive.addAll(fileGlobs);
+        } else if (fileGlobs.isEmpty()) {
             for (String dir : dirIncludes) {
                 positive.add(dirGlob(dir));
             }
         } else {
             for (String dir : dirIncludes) {
                 String dirPattern = dirGlob(dir);
-                for (String file : fileIncludes) {
-                    positive.add(combine(dirPattern, toRgGlob(file)));
+                for (String file : fileGlobs) {
+                    positive.add(combine(dirPattern, file));
                 }
             }
         }

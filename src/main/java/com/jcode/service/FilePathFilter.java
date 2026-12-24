@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Include / exclude globs split by files and directories.
+ * Include / exclude globs split by files, directories, and extensions.
  * Patterns are comma- or semicolon-separated. A bare {@code *.java} or {@code src}
  * matches in any directory, including the search root (Java's {@code **}/{@code x}
  * alone does not match a root-level {@code x}, so both forms are registered).
@@ -22,6 +22,8 @@ public final class FilePathFilter {
     private final List<PathMatcher> excludeFiles;
     private final List<PathMatcher> excludeDirs;
     private final List<String> excludeDirNames;
+    private final List<String> includeExts;
+    private final List<String> excludeExts;
 
     private FilePathFilter(
             List<PathMatcher> includeFiles,
@@ -29,7 +31,9 @@ public final class FilePathFilter {
             List<String> includeDirNames,
             List<PathMatcher> excludeFiles,
             List<PathMatcher> excludeDirs,
-            List<String> excludeDirNames
+            List<String> excludeDirNames,
+            List<String> includeExts,
+            List<String> excludeExts
     ) {
         this.includeFiles = includeFiles;
         this.includeDirs = includeDirs;
@@ -37,6 +41,8 @@ public final class FilePathFilter {
         this.excludeFiles = excludeFiles;
         this.excludeDirs = excludeDirs;
         this.excludeDirNames = excludeDirNames;
+        this.includeExts = includeExts;
+        this.excludeExts = excludeExts;
     }
 
     public static FilePathFilter parse(
@@ -44,6 +50,17 @@ public final class FilePathFilter {
             String includeDirs,
             String excludeFiles,
             String excludeDirs
+    ) {
+        return parse(includeFiles, includeDirs, excludeFiles, excludeDirs, null, null);
+    }
+
+    public static FilePathFilter parse(
+            String includeFiles,
+            String includeDirs,
+            String excludeFiles,
+            String excludeDirs,
+            String includeExts,
+            String excludeExts
     ) {
         List<String> includeNames = new ArrayList<>();
         List<String> excludeNames = new ArrayList<>();
@@ -53,12 +70,15 @@ public final class FilePathFilter {
                 includeNames,
                 parseGlobs(excludeFiles, null),
                 parseGlobs(excludeDirs, excludeNames),
-                excludeNames
+                excludeNames,
+                parseExts(includeExts),
+                parseExts(excludeExts)
         );
     }
 
+    /** True when File or Ext include rules name the files to search. */
     public boolean hasFileIncludes() {
-        return !includeFiles.isEmpty();
+        return !includeFiles.isEmpty() || !includeExts.isEmpty();
     }
 
     public boolean accept(Path root, Path file) {
@@ -66,7 +86,14 @@ public final class FilePathFilter {
         if (matchesAny(excludeFiles, relative) || underMatchingDir(relative, excludeDirs, excludeDirNames)) {
             return false;
         }
+        String ext = extensionOf(file);
+        if (!excludeExts.isEmpty() && excludeExts.contains(ext)) {
+            return false;
+        }
         if (!includeFiles.isEmpty() && !matchesAny(includeFiles, relative)) {
+            return false;
+        }
+        if (!includeExts.isEmpty() && !includeExts.contains(ext)) {
             return false;
         }
         return includeDirs.isEmpty() || underMatchingDir(relative, includeDirs, includeDirNames);
@@ -217,6 +244,22 @@ public final class FilePathFilter {
             return "**/" + g;
         }
         return g;
+    }
+
+    static List<String> parseExts(String text) {
+        return SearchTextTypes.parse(text).accepted();
+    }
+
+    static String extensionOf(Path file) {
+        if (file == null || file.getFileName() == null) {
+            return "";
+        }
+        String name = file.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) {
+            return "";
+        }
+        return name.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 
     private static String relativize(Path root, Path file) {

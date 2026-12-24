@@ -56,7 +56,8 @@ final class RipgrepSearch {
             root = parent != null ? parent : scoped.getFirst();
         }
         FilePathFilter filter = FilePathFilter.parse(
-                request.includeFiles(), request.includeDirs(), request.excludeFiles(), request.excludeDirs());
+                request.includeFiles(), request.includeDirs(), request.excludeFiles(), request.excludeDirs(),
+                request.includeExts(), request.excludeExts());
         // ASCII queries skip the Shift_JIS pass: literals already match via raw bytes, and ASCII
         // regexes like ".+dao." must not re-walk / re-decode the tree (that path hangs in the UI).
         // Non-ASCII queries still scan non-UTF-8 files only under CP932.

@@ -98,6 +98,12 @@ class RipgrepSearchTest {
         assertFalse(args.contains("-e"));
         assertTrue(args.contains("**/src/**/*.java"));
         assertTrue(args.contains("!**/target/**"));
+
+        WorkspaceSearch.Request extRequest = new WorkspaceSearch.Request(
+                root, "Foo", true, true, false, null, "src", null, null, "java, xml", "js", null);
+        List<String> extArgs = RipgrepCommand.build(Path.of("rg"), extRequest, null, patternFile);
+        assertTrue(extArgs.contains("**/src/**/*.java"));
+        assertTrue(extArgs.contains("**/src/**/*.xml"));
         assertFalse(args.contains("!*.min.js"));
         assertEquals(root.toAbsolutePath().normalize().toString(), args.getLast());
         Files.deleteIfExists(patternFile);

@@ -1,14 +1,23 @@
 package com.jcode.ui.search;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import com.jcode.model.SearchMatch;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JButton;
+import javax.swing.JTextField;
+import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Point;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -99,5 +108,101 @@ class SearchSidebarTreeTest {
         assertEquals(3, sidebar.resultTableRowCount());
         sidebar.expandAllResults();
         assertEquals(5, sidebar.visibleResultRows());
+    }
+
+    @Test
+    void treeTableSitOnTheResultFilterRowAndFoldButtonsSitOnTheSaveFileSetRow() throws Exception {
+        AtomicReference<SearchSidebar> sidebarRef = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            SearchSidebar sidebar = new SearchSidebar(() -> Path.of("."));
+            sidebar.setSize(420, 720);
+            layoutTree(sidebar);
+            sidebarRef.set(sidebar);
+        });
+        SearchSidebar sidebar = sidebarRef.get();
+
+        JTextField filter = findFileNameFilter(sidebar);
+        JToggleButton tree = findToggle(sidebar, "Tree");
+        JToggleButton table = findToggle(sidebar, "Table");
+        JButton saveFileSet = findButton(sidebar, "Save File Set");
+        JButton expand = findButton(sidebar, "Expand All");
+        JButton collapse = findButton(sidebar, "Collapse All");
+        JButton copyTsv = findButton(sidebar, "Copy TSV");
+        assertNotNull(filter);
+        assertNotNull(tree);
+        assertNotNull(table);
+        assertNotNull(saveFileSet);
+        assertNotNull(expand);
+        assertNotNull(collapse);
+        assertNotNull(copyTsv);
+
+        Container filterRow = filter.getParent();
+        assertSame(filterRow, tree.getParent().getParent());
+        assertSame(filterRow, table.getParent().getParent());
+        Point filterAt = SwingUtilities.convertPoint(filter, 0, 0, filterRow);
+        Point treeAt = SwingUtilities.convertPoint(tree, 0, 0, filterRow);
+        Point tableAt = SwingUtilities.convertPoint(table, 0, 0, filterRow);
+        assertEquals(filterAt.y, treeAt.y, 2);
+        assertTrue(treeAt.x > filterAt.x);
+        assertTrue(tableAt.x > treeAt.x);
+
+        Container footer = saveFileSet.getParent();
+        assertSame(footer, expand.getParent().getParent().getParent());
+        assertSame(footer, collapse.getParent().getParent().getParent());
+        assertSame(footer, copyTsv.getParent().getParent());
+        Point saveAt = SwingUtilities.convertPoint(saveFileSet, 0, 0, footer);
+        Point expandAt = SwingUtilities.convertPoint(expand, 0, 0, footer);
+        Point collapseAt = SwingUtilities.convertPoint(collapse, 0, 0, footer);
+        assertEquals(saveAt.y, expandAt.y, 4);
+        assertTrue(expandAt.x > saveAt.x);
+        assertTrue(collapseAt.x > expandAt.x);
+    }
+
+    private static JTextField findFileNameFilter(Container root) {
+        for (Component child : descendants(root)) {
+            if (child instanceof JTextField field
+                    && "Filter file name…".equals(field.getClientProperty(FlatClientProperties.PLACEHOLDER_TEXT))) {
+                return field;
+            }
+        }
+        return null;
+    }
+
+    private static JButton findButton(Container root, String text) {
+        for (Component child : descendants(root)) {
+            if (child instanceof JButton button && text.equals(button.getText())) {
+                return button;
+            }
+        }
+        return null;
+    }
+
+    private static JToggleButton findToggle(Container root, String text) {
+        for (Component child : descendants(root)) {
+            if (child instanceof JToggleButton button && text.equals(button.getText())) {
+                return button;
+            }
+        }
+        return null;
+    }
+
+    private static java.util.List<Component> descendants(Container root) {
+        java.util.ArrayList<Component> found = new java.util.ArrayList<>();
+        for (Component child : root.getComponents()) {
+            found.add(child);
+            if (child instanceof Container container) {
+                found.addAll(descendants(container));
+            }
+        }
+        return found;
+    }
+
+    private static void layoutTree(Container root) {
+        root.doLayout();
+        for (Component child : root.getComponents()) {
+            if (child instanceof Container container) {
+                layoutTree(container);
+            }
+        }
     }
 }
