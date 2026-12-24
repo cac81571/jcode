@@ -27,6 +27,8 @@ import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
 import java.awt.event.MouseWheelListener;
 import java.io.IOException;
@@ -52,8 +54,12 @@ public final class CodeEditorPane {
     /** Line ending to write back. The document itself always uses {@code \n}. */
     private String lineEnding = "\n";
     private final List<Object> matchHighlights = new ArrayList<>();
+    private final List<Object> occurrenceHighlights = new ArrayList<>();
     private final List<Object> lineHighlights = new ArrayList<>();
     private Object jumpHighlight;
+    /** Word currently marked after a double-click; {@code null} when none. */
+    private String occurrenceWord;
+    private boolean occurrenceRefreshQueued;
     /** Full Search Editor report; display text may clip long lines. */
     private String searchReportFull;
     private String searchReportDisplay;
@@ -101,6 +107,7 @@ public final class CodeEditorPane {
                 public void insertUpdate(javax.swing.event.DocumentEvent e) {
                     markDirty();
                     clearJumpHighlight();
+                    queueOccurrenceRefresh();
                     onTextChanged.run();
                 }
 
@@ -108,6 +115,7 @@ public final class CodeEditorPane {
                 public void removeUpdate(javax.swing.event.DocumentEvent e) {
                     markDirty();
                     clearJumpHighlight();
+                    queueOccurrenceRefresh();
                     onTextChanged.run();
                 }
 
@@ -118,7 +126,18 @@ public final class CodeEditorPane {
                 }
             });
         }
-        textArea.addCaretListener(e -> notifyCaretLineChanged());
+        textArea.addCaretListener(e -> {
+            notifyCaretLineChanged();
+            syncOccurrenceHighlights();
+        });
+        textArea.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
+                    highlightSelectedWordOccurrences();
+                }
+            }
+        });
         if (virtual) {
             installSearchReportCopy();
         }
@@ -163,6 +182,7 @@ public final class CodeEditorPane {
 
     public void replaceContent(String content) {
         clearCustomHighlights();
+        clearOccurrenceHighlights();
         searchReportFull = null;
         searchReportDisplay = null;
         textArea.setText(content == null ? "" : content);
@@ -190,6 +210,7 @@ public final class CodeEditorPane {
         lineEnding = detectLineEnding(content);
         int caret = textArea.getCaretPosition();
         clearCustomHighlights();
+        clearOccurrenceHighlights();
         textArea.setText(content);
         textArea.setCaretPosition(Math.min(caret, textArea.getDocument().getLength()));
         lastSavedText = textArea.getText();
@@ -303,6 +324,151 @@ public final class CodeEditorPane {
             textArea.removeLineHighlight(tag);
         }
         lineHighlights.clear();
+    }
+
+    /**
+     * Marks every whole-word occurrence of the current selection in this editor.
+     * Used after a double-click word selection.
+     *
+     * @return number of occurrences highlighted
+     */
+    int highlightSelectedWordOccurrences() {
+        String selected = textArea.getSelectedText();
+        if (!isHighlightableWord(selected) || !selectionIsWholeWord()) {
+            clearOccurrenceHighlights();
+            return 0;
+        }
+        return highlightOccurrences(selected);
+    }
+
+    int occurrenceHighlightCount() {
+        return occurrenceHighlights.size();
+    }
+
+    private void syncOccurrenceHighlights() {
+        if (occurrenceWord == null) {
+            return;
+        }
+        String selected = textArea.getSelectedText();
+        if (occurrenceWord.equals(selected) && selectionIsWholeWord()) {
+            return;
+        }
+        clearOccurrenceHighlights();
+    }
+
+    private void queueOccurrenceRefresh() {
+        if (occurrenceWord == null || occurrenceRefreshQueued) {
+            return;
+        }
+        occurrenceRefreshQueued = true;
+        SwingUtilities.invokeLater(() -> {
+            occurrenceRefreshQueued = false;
+            if (occurrenceWord == null) {
+                return;
+            }
+            String selected = textArea.getSelectedText();
+            if (occurrenceWord.equals(selected) && selectionIsWholeWord()) {
+                highlightOccurrences(occurrenceWord);
+            } else {
+                clearOccurrenceHighlights();
+            }
+        });
+    }
+
+    private int highlightOccurrences(String word) {
+        clearOccurrenceHighlightMarks();
+        occurrenceWord = word;
+        String text = textArea.getText();
+        Highlighter highlighter = textArea.getHighlighter();
+        OccurrenceBoxPainter painter = new OccurrenceBoxPainter(occurrenceBorderColor(editorLooksDark()));
+        int count = 0;
+        final int maxLine = SearchService.MAX_LINE_CHARS;
+        final int maxMarks = 4000;
+        int lineStart = 0;
+        final int length = text.length();
+        while (lineStart <= length && count < maxMarks) {
+            int nl = text.indexOf('\n', lineStart);
+            int lineEnd = nl < 0 ? length : nl;
+            if (lineEnd - lineStart <= maxLine) {
+                int from = lineStart;
+                while (from <= lineEnd - word.length() && count < maxMarks) {
+                    int hit = text.indexOf(word, from);
+                    if (hit < 0 || hit + word.length() > lineEnd) {
+                        break;
+                    }
+                    int end = hit + word.length();
+                    if (isOccurrenceBoundary(text, hit, end)) {
+                        try {
+                            occurrenceHighlights.add(highlighter.addHighlight(hit, end, painter));
+                            count++;
+                        } catch (BadLocationException ignored) {
+                            // skip
+                        }
+                    }
+                    from = hit + 1;
+                }
+            }
+            if (nl < 0) {
+                break;
+            }
+            lineStart = nl + 1;
+        }
+        return count;
+    }
+
+    private void clearOccurrenceHighlights() {
+        occurrenceWord = null;
+        clearOccurrenceHighlightMarks();
+    }
+
+    private void clearOccurrenceHighlightMarks() {
+        Highlighter highlighter = textArea.getHighlighter();
+        for (Object tag : occurrenceHighlights) {
+            highlighter.removeHighlight(tag);
+        }
+        occurrenceHighlights.clear();
+    }
+
+    private boolean selectionIsWholeWord() {
+        int start = textArea.getSelectionStart();
+        int end = textArea.getSelectionEnd();
+        if (start >= end) {
+            return false;
+        }
+        return isOccurrenceBoundary(textArea.getText(), start, end);
+    }
+
+    static boolean isHighlightableWord(String text) {
+        if (text == null || text.isEmpty() || text.length() > 256) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            if (!isWordChar(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isOccurrenceBoundary(String text, int start, int end) {
+        if (text == null || start < 0 || end > text.length() || start >= end) {
+            return false;
+        }
+        if (start > 0 && isWordChar(text.charAt(start)) && isWordChar(text.charAt(start - 1))) {
+            return false;
+        }
+        if (end < text.length() && isWordChar(text.charAt(end - 1)) && isWordChar(text.charAt(end))) {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean isWordChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+    }
+
+    private static Color occurrenceBorderColor(boolean darkEditor) {
+        return darkEditor ? new Color(214, 146, 58) : new Color(176, 104, 24);
     }
 
     private static Pattern compileQuery(String query, boolean matchCase, boolean wholeWord, boolean regex) {
@@ -457,6 +623,9 @@ public final class CodeEditorPane {
             // keep default
         }
         applyEditorFont();
+        if (occurrenceWord != null) {
+            highlightOccurrences(occurrenceWord);
+        }
         textArea.setHighlightCurrentLine(true);
         textArea.setFadeCurrentLineHighlight(false);
         // Only nudge colors when following the UI theme; explicit themes keep their XML colors.
