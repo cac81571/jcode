@@ -11,9 +11,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Lists workspace files for Quick Open (Ctrl+P), skipping common heavy directories.
+ * Indexed relative paths are cached per project root so a later open can reuse them.
  */
 public final class WorkspaceFiles {
 
@@ -21,17 +23,35 @@ public final class WorkspaceFiles {
             ".git", "node_modules", "target", "build", ".idea", ".vscode", "out", "dist", ".cursor"
     );
 
-    private static final int MAX_FILES = 20_000;
+    static final int MAX_FILES = 20_000;
+
+    private static final ConcurrentHashMap<Path, List<IndexedFile>> CACHE = new ConcurrentHashMap<>();
 
     private WorkspaceFiles() {
     }
 
     public static List<Path> listFiles(Path root) throws IOException {
-        List<Path> files = new ArrayList<>();
-        if (root == null || !Files.isDirectory(root)) {
-            return files;
+        List<IndexedFile> indexed = index(root);
+        List<Path> files = new ArrayList<>(indexed.size());
+        for (IndexedFile file : indexed) {
+            files.add(file.file());
         }
-        Path absolute = root.toAbsolutePath().normalize();
+        return files;
+    }
+
+    /** Last indexed files for {@code root}, or {@code null} when this project has not been scanned yet. */
+    public static List<IndexedFile> cachedIndex(Path root) {
+        Path absolute = absoluteRoot(root);
+        return absolute == null ? null : CACHE.get(absolute);
+    }
+
+    /** Walks {@code root}, stores the result, and returns the indexed files. */
+    public static List<IndexedFile> index(Path root) throws IOException {
+        Path absolute = absoluteRoot(root);
+        if (absolute == null) {
+            return List.of();
+        }
+        List<IndexedFile> indexed = new ArrayList<>();
         Files.walkFileTree(absolute, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
@@ -43,11 +63,13 @@ public final class WorkspaceFiles {
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                files.add(file);
-                return files.size() >= MAX_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+                indexed.add(IndexedFile.of(absolute, file));
+                return indexed.size() >= MAX_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
             }
         });
-        return files;
+        List<IndexedFile> frozen = List.copyOf(indexed);
+        CACHE.put(absolute, frozen);
+        return frozen;
     }
 
     /**
@@ -71,18 +93,37 @@ public final class WorkspaceFiles {
             String extensions,
             int limit
     ) {
+        List<IndexedFile> indexed = new ArrayList<>();
+        if (files != null) {
+            Path absolute = absoluteRoot(root);
+            for (Path file : files) {
+                indexed.add(IndexedFile.of(absolute, file));
+            }
+        }
+        return filterIndexed(indexed, query, folders, extensions, limit);
+    }
+
+    public static List<Hit> filterIndexed(
+            List<IndexedFile> files,
+            String query,
+            String folders,
+            String extensions,
+            int limit
+    ) {
         String q = query == null ? "" : query.trim();
         List<String> folderTokens = folderTokens(folders);
         List<String> extensionTokens = extensionTokens(extensions);
         List<Hit> hits = new ArrayList<>();
-        for (Path file : files) {
-            String relative = relativize(root, file);
-            if (!matchesFolder(relative, folderTokens) || !matchesExtension(relative, extensionTokens)) {
+        if (files == null) {
+            return hits;
+        }
+        for (IndexedFile file : files) {
+            if (!matchesFolder(file, folderTokens) || !matchesExtension(file, extensionTokens)) {
                 continue;
             }
-            int score = score(relative, q);
+            int score = score(file, q);
             if (score >= 0) {
-                hits.add(new Hit(file, relative, score));
+                hits.add(new Hit(file.file(), file.relative(), score));
             }
         }
         hits.sort(Comparator
@@ -94,9 +135,9 @@ public final class WorkspaceFiles {
         return hits;
     }
 
-    private static int score(String relative, String query) {
-        String path = relative.toLowerCase(Locale.ROOT).replace('\\', '/');
-        String name = fileName(path).toLowerCase(Locale.ROOT);
+    private static int score(IndexedFile file, String query) {
+        String path = file.relativeLower();
+        String name = file.fileNameLower();
         if (query.isEmpty()) {
             return 1_000 + Math.min(path.length(), 999);
         }
@@ -164,14 +205,11 @@ public final class WorkspaceFiles {
     }
 
     /** Any folder token may match. The token must sit on directory boundaries, not in the file name. */
-    private static boolean matchesFolder(String relative, List<String> folders) {
+    private static boolean matchesFolder(IndexedFile file, List<String> folders) {
         if (folders.isEmpty()) {
             return true;
         }
-        String path = relative.toLowerCase(Locale.ROOT).replace('\\', '/');
-        int slash = path.lastIndexOf('/');
-        String dir = slash < 0 ? "" : path.substring(0, slash);
-        String padded = "/" + dir + "/";
+        String padded = "/" + file.directoryLower() + "/";
         for (String folder : folders) {
             if (padded.contains("/" + folder + "/")) {
                 return true;
@@ -181,21 +219,11 @@ public final class WorkspaceFiles {
     }
 
     /** Any extension may match. {@code java} and {@code .java} are the same. */
-    private static boolean matchesExtension(String relative, List<String> extensions) {
+    private static boolean matchesExtension(IndexedFile file, List<String> extensions) {
         if (extensions.isEmpty()) {
             return true;
         }
-        String name = fileName(relative).toLowerCase(Locale.ROOT);
-        int dot = name.lastIndexOf('.');
-        if (dot < 0 || dot == name.length() - 1) {
-            return false;
-        }
-        return extensions.contains(name.substring(dot + 1));
-    }
-
-    private static String fileName(String path) {
-        int slash = path.lastIndexOf('/');
-        return slash < 0 ? path : path.substring(slash + 1);
+        return !file.extension().isEmpty() && extensions.contains(file.extension());
     }
 
     public static String relativize(Path root, Path file) {
@@ -209,6 +237,47 @@ public final class WorkspaceFiles {
                     .replace('\\', '/');
         } catch (IllegalArgumentException ex) {
             return file.toString().replace('\\', '/');
+        }
+    }
+
+    private static Path absoluteRoot(Path root) {
+        if (root == null || !Files.isDirectory(root)) {
+            return null;
+        }
+        return root.toAbsolutePath().normalize();
+    }
+
+    public record IndexedFile(
+            Path file,
+            String relative,
+            String relativeLower,
+            String fileName,
+            String fileNameLower,
+            String directory,
+            String directoryLower,
+            String extension
+    ) {
+        static IndexedFile of(Path root, Path file) {
+            String relative = relativize(root, file);
+            String relativeLower = relative.toLowerCase(Locale.ROOT);
+            int slash = relative.lastIndexOf('/');
+            String fileName = slash < 0 ? relative : relative.substring(slash + 1);
+            String directory = slash < 0 ? "" : relative.substring(0, slash);
+            String fileNameLower = fileName.toLowerCase(Locale.ROOT);
+            int dot = fileNameLower.lastIndexOf('.');
+            String extension = dot < 0 || dot == fileNameLower.length() - 1
+                    ? ""
+                    : fileNameLower.substring(dot + 1);
+            return new IndexedFile(
+                    file,
+                    relative,
+                    relativeLower,
+                    fileName,
+                    fileNameLower,
+                    directory,
+                    directory.toLowerCase(Locale.ROOT),
+                    extension
+            );
         }
     }
 

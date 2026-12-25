@@ -6,10 +6,10 @@ import com.jcode.service.WorkspaceFiles;
 import com.jcode.ui.UiFonts;
 
 import javax.swing.AbstractAction;
+import javax.swing.AbstractListModel;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
-import javax.swing.DefaultListModel;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
@@ -19,10 +19,10 @@ import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
+import javax.swing.Timer;
 import javax.swing.text.JTextComponent;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
-import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -46,26 +46,33 @@ import java.util.function.Consumer;
  */
 public final class QuickOpenDialog extends JDialog {
 
+    static final int DISPLAY_LIMIT = 400;
+    private static final int FILTER_DELAY_MS = 60;
+
     private final DefaultComboBoxModel<String> queryHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> folderHistory = new DefaultComboBoxModel<>();
     private final DefaultComboBoxModel<String> extensionHistory = new DefaultComboBoxModel<>();
     private final JComboBox<String> queryField = new JComboBox<>(queryHistory);
     private final JComboBox<String> folderField = new JComboBox<>(folderHistory);
     private final JComboBox<String> extensionField = new JComboBox<>(extensionHistory);
-    private final DefaultListModel<WorkspaceFiles.Hit> model = new DefaultListModel<>();
+    private final HitListModel model = new HitListModel();
     private final JList<WorkspaceFiles.Hit> list = new JList<>(model);
     private final JLabel status = new JLabel(" ");
     private final Consumer<Path> onOpen;
+    private final Timer filterTimer;
 
     private Path workspaceRoot;
-    private List<Path> indexed = List.of();
+    private List<WorkspaceFiles.IndexedFile> indexed = List.of();
     private int filterSeq;
     private int indexSeq;
+    private boolean closed;
 
     public QuickOpenDialog(Frame owner, Path initialProject, Consumer<Path> onOpen) {
         super(owner, "Quick Open File", true);
         this.workspaceRoot = initialProject == null ? null : initialProject.toAbsolutePath().normalize();
         this.onOpen = onOpen;
+        this.filterTimer = new Timer(FILTER_DELAY_MS, e -> runFilter());
+        this.filterTimer.setRepeats(false);
 
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setSize(640, 420);
@@ -148,6 +155,10 @@ public final class QuickOpenDialog extends JDialog {
 
             @Override
             public void windowClosed(java.awt.event.WindowEvent e) {
+                closed = true;
+                filterTimer.stop();
+                indexSeq++;
+                filterSeq++;
                 SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_FILENAME, comboText(queryField));
                 SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_FOLDER, comboText(folderField));
                 SearchHistory.rememberLast(SearchHistory.Kind.QUICK_OPEN_EXTENSION, comboText(extensionField));
@@ -308,66 +319,110 @@ public final class QuickOpenDialog extends JDialog {
         Path root = workspaceRoot;
         if (root == null || !Files.isDirectory(root)) {
             indexed = List.of();
-            model.clear();
+            model.setHits(List.of());
             status.setText("Please select a project");
             return;
         }
+        List<WorkspaceFiles.IndexedFile> cached = WorkspaceFiles.cachedIndex(root);
+        if (cached != null) {
+            indexed = cached;
+            status.setText(indexed.size() + " files");
+            scheduleFilter();
+        } else {
+            status.setText("Indexing files…");
+        }
         int seq = ++indexSeq;
-        status.setText("Indexing files…");
-        new SwingWorker<List<Path>, Void>() {
+        new SwingWorker<List<WorkspaceFiles.IndexedFile>, Void>() {
             @Override
-            protected List<Path> doInBackground() throws Exception {
-                return WorkspaceFiles.listFiles(root);
+            protected List<WorkspaceFiles.IndexedFile> doInBackground() throws Exception {
+                return WorkspaceFiles.index(root);
             }
 
             @Override
             protected void done() {
-                if (seq != indexSeq) {
+                if (seq != indexSeq || closed) {
                     return;
                 }
                 try {
                     indexed = get();
-                    status.setText(indexed.size() + " files");
                     scheduleFilter();
                 } catch (Exception ex) {
-                    status.setText("Failed to list files: " + ex.getMessage());
+                    if (indexed.isEmpty()) {
+                        status.setText("Failed to list files: " + ex.getMessage());
+                    }
                 }
             }
         }.execute();
     }
 
     private void scheduleFilter() {
+        if (workspaceRoot == null) {
+            return;
+        }
+        filterTimer.restart();
+    }
+
+    private void runFilter() {
         Path root = workspaceRoot;
         if (root == null) {
             return;
         }
         int seq = ++filterSeq;
+        List<WorkspaceFiles.IndexedFile> snapshot = indexed;
         String query = comboText(queryField);
         String folders = comboText(folderField);
         String extensions = comboText(extensionField);
-        SwingUtilities.invokeLater(() -> {
-            if (seq != filterSeq || workspaceRoot == null || !workspaceRoot.equals(root)) {
-                return;
+        new SwingWorker<List<WorkspaceFiles.Hit>, Void>() {
+            @Override
+            protected List<WorkspaceFiles.Hit> doInBackground() {
+                return WorkspaceFiles.filterIndexed(snapshot, query, folders, extensions, 0);
             }
-            List<WorkspaceFiles.Hit> hits = WorkspaceFiles.filter(
-                    root, indexed, query, folders, extensions, 0);
-            model.clear();
-            for (WorkspaceFiles.Hit hit : hits) {
-                model.addElement(hit);
+
+            @Override
+            protected void done() {
+                if (seq != filterSeq || closed || workspaceRoot == null || !workspaceRoot.equals(root)) {
+                    return;
+                }
+                try {
+                    List<WorkspaceFiles.Hit> hits = get();
+                    int matched = hits.size();
+                    List<WorkspaceFiles.Hit> shown = matched > DISPLAY_LIMIT
+                            ? List.copyOf(hits.subList(0, DISPLAY_LIMIT))
+                            : hits;
+                    model.setHits(shown);
+                    if (!shown.isEmpty()) {
+                        list.setSelectedIndex(0);
+                    }
+                    status.setText(filterStatus(snapshot.size(), matched, shown.size(), query, folders, extensions));
+                } catch (Exception ex) {
+                    status.setText("Filter failed: " + ex.getMessage());
+                }
             }
-            if (!hits.isEmpty()) {
-                list.setSelectedIndex(0);
+        }.execute();
+    }
+
+    private static String filterStatus(
+            int indexedCount,
+            int matched,
+            int shown,
+            String query,
+            String folders,
+            String extensions
+    ) {
+        String count = shown < matched
+                ? "showing " + shown + " of " + matched
+                : matched + " results";
+        String scope = scopeText(folders, extensions);
+        if ((query == null || query.isBlank()) && scope.isEmpty()) {
+            if (shown < matched) {
+                return indexedCount + " files · showing " + shown;
             }
-            String shown = hits.size() + " results";
-            String scope = scopeText(folders, extensions);
-            if (query.isBlank() && scope.isEmpty()) {
-                status.setText(indexed.size() + " files · no filter");
-            } else if (query.isBlank()) {
-                status.setText(shown + " · " + scope);
-            } else {
-                status.setText(shown + " · \"" + query.trim() + "\"" + (scope.isEmpty() ? "" : " · " + scope));
-            }
-        });
+            return indexedCount + " files · no filter";
+        }
+        if (query == null || query.isBlank()) {
+            return count + " · " + scope;
+        }
+        return count + " · \"" + query.trim() + "\"" + (scope.isEmpty() ? "" : " · " + scope);
     }
 
     private static String scopeText(String folders, String extensions) {
@@ -395,6 +450,29 @@ public final class QuickOpenDialog extends JDialog {
         }
         dispose();
         onOpen.accept(hit.file());
+    }
+
+    private static final class HitListModel extends AbstractListModel<WorkspaceFiles.Hit> {
+        private List<WorkspaceFiles.Hit> hits = List.of();
+
+        void setHits(List<WorkspaceFiles.Hit> next) {
+            int previous = hits.size();
+            hits = next == null ? List.of() : List.copyOf(next);
+            int last = Math.max(previous, hits.size()) - 1;
+            if (last >= 0) {
+                fireContentsChanged(this, 0, last);
+            }
+        }
+
+        @Override
+        public int getSize() {
+            return hits.size();
+        }
+
+        @Override
+        public WorkspaceFiles.Hit getElementAt(int index) {
+            return hits.get(index);
+        }
     }
 
     private static final class HitRenderer extends DefaultListCellRenderer {
