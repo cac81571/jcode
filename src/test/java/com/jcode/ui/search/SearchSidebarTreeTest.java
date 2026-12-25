@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.swing.JButton;
 import javax.swing.JTextField;
-import javax.swing.JToggleButton;
+import javax.swing.JRadioButton;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
@@ -122,8 +122,8 @@ class SearchSidebarTreeTest {
         SearchSidebar sidebar = sidebarRef.get();
 
         JTextField filter = findFileNameFilter(sidebar);
-        JToggleButton tree = findToggle(sidebar, "Tree");
-        JToggleButton table = findToggle(sidebar, "Table");
+        JRadioButton tree = findRadio(sidebar, "Tree");
+        JRadioButton table = findRadio(sidebar, "Table");
         JButton saveFileSet = findButton(sidebar, "Save File Set");
         JButton expand = findButton(sidebar, "Expand All");
         JButton collapse = findButton(sidebar, "Collapse All");
@@ -177,9 +177,9 @@ class SearchSidebarTreeTest {
         return null;
     }
 
-    private static JToggleButton findToggle(Container root, String text) {
+    private static JRadioButton findRadio(Container root, String text) {
         for (Component child : descendants(root)) {
-            if (child instanceof JToggleButton button && text.equals(button.getText())) {
+            if (child instanceof JRadioButton button && text.equals(button.getText())) {
                 return button;
             }
         }
