@@ -6,7 +6,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 
-/** Comma-separated OR line filters with optional ±context rows. */
+/** Comma-separated line filters with optional ±context rows. Terms match by OR or AND. */
 public final class LineFilters {
 
     private LineFilters() {
@@ -25,39 +25,52 @@ public final class LineFilters {
     }
 
     public static List<String> parseTerms(String query) {
-        if (query == null || query.isBlank()) {
+        if (query == null || query.isEmpty()) {
             return List.of();
         }
         List<String> terms = new ArrayList<>();
-        for (String part : query.split(",")) {
-            String term = part.trim();
-            if (!term.isEmpty() && !terms.contains(term)) {
-                terms.add(term);
+        for (String part : query.split(",", -1)) {
+            if (!part.isEmpty() && !terms.contains(part)) {
+                terms.add(part);
             }
         }
         return List.copyOf(terms);
     }
 
     public static boolean matchesAny(String line, List<String> terms) {
-        if (terms == null || terms.isEmpty()) {
-            return false;
-        }
-        if (line == null) {
+        return matches(line, terms, false);
+    }
+
+    public static boolean matchesAll(String line, List<String> terms) {
+        return matches(line, terms, true);
+    }
+
+    public static boolean matches(String line, List<String> terms, boolean matchAll) {
+        if (terms == null || terms.isEmpty() || line == null) {
             return false;
         }
         String lower = line.toLowerCase(Locale.ROOT);
         for (String term : terms) {
-            if (lower.contains(term.toLowerCase(Locale.ROOT))) {
+            boolean hit = term != null && lower.contains(term.toLowerCase(Locale.ROOT));
+            if (matchAll && !hit) {
+                return false;
+            }
+            if (!matchAll && hit) {
                 return true;
             }
         }
-        return false;
+        return matchAll;
     }
 
     /**
      * Match lines plus ±{@code context} neighbors. Overlapping ranges are merged.
+     * {@code matchAll} requires every term on the same line.
      */
     public static List<Row> filterWithContext(String source, List<String> terms, int context) {
+        return filterWithContext(source, terms, context, false);
+    }
+
+    public static List<Row> filterWithContext(String source, List<String> terms, int context, boolean matchAll) {
         if (source == null || terms == null || terms.isEmpty()) {
             return List.of();
         }
@@ -65,7 +78,7 @@ public final class LineFilters {
         String[] lines = normalized.split("\n", -1);
         Set<Integer> hits = new TreeSet<>();
         for (int i = 0; i < lines.length; i++) {
-            if (matchesAny(lines[i], terms)) {
+            if (matches(lines[i], terms, matchAll)) {
                 hits.add(i + 1);
             }
         }

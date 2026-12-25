@@ -32,8 +32,33 @@ class LineFiltersTest {
     }
 
     @Test
-    void parseTermsTrimsAndSkipsEmpty() {
-        assertEquals(List.of("a", "b"), LineFilters.parseTerms(" a, ,b ,"));
+    void parseTermsKeepsSpacesAndSkipsEmptyParts() {
+        assertEquals(List.of(" a", " ", "b "), LineFilters.parseTerms(" a, , ,b "));
+        assertEquals(List.of("  "), LineFilters.parseTerms("  "));
+    }
+
+    @Test
+    void spacedTermMatchesOnlyTheSpacedText() {
+        List<Row> rows = LineFilters.filterWithContext("hit\n hit\nhit \n", List.of(" hit"), 0);
+        assertEquals(1, rows.size(), rows.toString());
+        assertEquals(" hit", rows.getFirst().text());
+    }
+
+    @Test
+    void andRequiresEveryTermOnTheSameLine() {
+        String source = """
+                alpha only
+                alpha beta together
+                beta only
+                """;
+        List<Row> orRows = LineFilters.filterWithContext(source, List.of("alpha", "beta"), 0, false);
+        List<Row> andRows = LineFilters.filterWithContext(source, List.of("alpha", "beta"), 0, true);
+
+        assertEquals(3, orRows.size(), orRows.toString());
+        assertEquals(1, andRows.size(), andRows.toString());
+        assertEquals("alpha beta together", andRows.getFirst().text());
+        assertTrue(LineFilters.matchesAll("Alpha BETA", List.of("alpha", "beta")));
+        assertFalse(LineFilters.matchesAll("alpha only", List.of("alpha", "beta")));
     }
 
     @Test

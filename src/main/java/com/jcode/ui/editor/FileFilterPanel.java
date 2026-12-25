@@ -9,6 +9,7 @@ import com.jcode.ui.ThemeManager;
 import com.jcode.ui.UiFonts;
 
 import javax.swing.BorderFactory;
+import javax.swing.ButtonGroup;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -16,6 +17,7 @@ import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JTable;
@@ -61,6 +63,8 @@ public final class FileFilterPanel extends JPanel {
     private final JComboBox<String> filterField = new JComboBox<>(filterHistory);
     private final JSpinner contextSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 20, 1));
     private final JCheckBox showMethod = new JCheckBox("Method", false);
+    private final JRadioButton orMatch = new JRadioButton("OR", true);
+    private final JRadioButton andMatch = new JRadioButton("AND", false);
     private final Model model = new Model();
     private final JTable table = new JTable(model);
 
@@ -90,6 +94,18 @@ public final class FileFilterPanel extends JPanel {
             configureColumns();
         });
 
+        ButtonGroup matchMode = new ButtonGroup();
+        matchMode.add(orMatch);
+        matchMode.add(andMatch);
+        orMatch.setOpaque(false);
+        andMatch.setOpaque(false);
+        orMatch.setFont(UiFonts.ui(11f));
+        andMatch.setFont(UiFonts.ui(11f));
+        orMatch.setToolTipText("Show a line when any comma-separated term matches");
+        andMatch.setToolTipText("Show a line only when every comma-separated term matches");
+        orMatch.addActionListener(e -> applyFilter());
+        andMatch.addActionListener(e -> applyFilter());
+
         JPanel contextRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         contextRow.setOpaque(false);
         JLabel contextLabel = new JLabel("±N");
@@ -98,8 +114,18 @@ public final class FileFilterPanel extends JPanel {
         contextRow.add(contextSpinner);
         contextRow.add(showMethod);
 
+        JPanel matchModeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+        matchModeRow.setOpaque(false);
+        matchModeRow.add(orMatch);
+        matchModeRow.add(andMatch);
+
+        JPanel filterAndMode = new JPanel(new BorderLayout(4, 0));
+        filterAndMode.setOpaque(false);
+        filterAndMode.add(filterField, BorderLayout.CENTER);
+        filterAndMode.add(matchModeRow, BorderLayout.EAST);
+
         JPanel filterRow = new JPanel(new BorderLayout(6, 0));
-        filterRow.add(filterField, BorderLayout.CENTER);
+        filterRow.add(filterAndMode, BorderLayout.CENTER);
         filterRow.add(contextRow, BorderLayout.EAST);
 
         JPanel header = new JPanel(new BorderLayout(0, 4));
@@ -117,8 +143,8 @@ public final class FileFilterPanel extends JPanel {
 
     private void configureFilterHistory() {
         filterField.setEditable(true);
-        filterField.setToolTipText("Show matching lines from the open file (comma-separated OR). Select from history");
-        setComboPlaceholder(filterField, "Filter (comma = OR)");
+        filterField.setToolTipText("Show matching lines from the open file. Comma-separated terms use OR or AND. Select from history");
+        setComboPlaceholder(filterField, "Filter terms, comma-separated");
         reloadHistory();
         setComboEditorText(filterField, SearchHistory.last(FILTER_HISTORY));
 
@@ -174,7 +200,7 @@ public final class FileFilterPanel extends JPanel {
     }
 
     private void rememberFilter() {
-        SearchHistory.rememberLast(FILTER_HISTORY, comboText(filterField));
+        SearchHistory.rememberLast(FILTER_HISTORY, comboText(filterField), false);
         reloadHistory();
     }
 
@@ -195,7 +221,7 @@ public final class FileFilterPanel extends JPanel {
     private static void setComboEditorText(JComboBox<String> combo, String text) {
         String value = text == null ? "" : text;
         combo.getEditor().setItem(value);
-        if (value.isBlank()) {
+        if (value.isEmpty()) {
             combo.setSelectedIndex(-1);
             combo.getEditor().setItem("");
         }
@@ -210,7 +236,7 @@ public final class FileFilterPanel extends JPanel {
         if (item == null) {
             item = combo.getSelectedItem();
         }
-        return item == null ? "" : item.toString().trim();
+        return item == null ? "" : item.toString();
     }
 
     public void setOnJump(IntConsumer onJump) {
@@ -318,7 +344,7 @@ public final class FileFilterPanel extends JPanel {
             return;
         }
         int context = (Integer) contextSpinner.getValue();
-        List<Row> rows = LineFilters.filterWithContext(source, terms, context);
+        List<Row> rows = LineFilters.filterWithContext(source, terms, context, andMatch.isSelected());
         int hits = 0;
         for (Row row : rows) {
             if (row.hit()) {
