@@ -32,16 +32,29 @@ class LineFiltersTest {
     }
 
     @Test
-    void parseTermsKeepsSpacesAndSkipsEmptyParts() {
-        assertEquals(List.of(" a", " ", "b "), LineFilters.parseTerms(" a, , ,b "));
-        assertEquals(List.of("  "), LineFilters.parseTerms("  "));
+    void parseTermsTrimsAndSkipsEmpty() {
+        assertEquals(List.of("a", "b"), LineFilters.parseTerms(" a, ,b ,"));
+        assertEquals(List.of("a,b"), LineFilters.parseTerms(" a,b ", true));
     }
 
     @Test
-    void spacedTermMatchesOnlyTheSpacedText() {
-        List<Row> rows = LineFilters.filterWithContext("hit\n hit\nhit \n", List.of(" hit"), 0);
-        assertEquals(1, rows.size(), rows.toString());
-        assertEquals(" hit", rows.getFirst().text());
+    void matchCaseWholeWordAndRegex() {
+        String source = """
+                Hit
+                hit
+                hitList
+                """;
+        LineFilters.Options caseSensitive = new LineFilters.Options(false, true, false, false);
+        LineFilters.Options whole = new LineFilters.Options(false, false, true, false);
+        LineFilters.Options pattern = new LineFilters.Options(false, false, false, true);
+
+        List<Row> caseRows = LineFilters.filterWithContext(source, List.of("Hit"), 0, caseSensitive);
+        assertEquals(1, caseRows.size());
+        assertEquals(0, caseRows.getFirst().spans()[0][0]);
+        assertEquals(3, caseRows.getFirst().spans()[0][1]);
+        assertEquals(2, LineFilters.filterWithContext(source, List.of("hit"), 0, whole).size());
+        List<Row> regexRows = LineFilters.filterWithContext(source, List.of("hit.?"), 0, pattern);
+        assertEquals(3, regexRows.size(), regexRows.toString());
     }
 
     @Test

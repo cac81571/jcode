@@ -65,6 +65,9 @@ public final class FileFilterPanel extends JPanel {
     private final JCheckBox showMethod = new JCheckBox("Method", false);
     private final JRadioButton orMatch = new JRadioButton("OR", true);
     private final JRadioButton andMatch = new JRadioButton("AND", false);
+    private final JCheckBox matchCase = new JCheckBox("Match Case");
+    private final JCheckBox wholeWord = new JCheckBox("Whole Word");
+    private final JCheckBox regex = new JCheckBox("Regex");
     private final Model model = new Model();
     private final JTable table = new JTable(model);
 
@@ -114,23 +117,42 @@ public final class FileFilterPanel extends JPanel {
         contextRow.add(contextSpinner);
         contextRow.add(showMethod);
 
-        JPanel matchModeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
-        matchModeRow.setOpaque(false);
-        matchModeRow.add(orMatch);
-        matchModeRow.add(andMatch);
-
-        JPanel filterAndMode = new JPanel(new BorderLayout(4, 0));
-        filterAndMode.setOpaque(false);
-        filterAndMode.add(filterField, BorderLayout.CENTER);
-        filterAndMode.add(matchModeRow, BorderLayout.EAST);
-
         JPanel filterRow = new JPanel(new BorderLayout(6, 0));
-        filterRow.add(filterAndMode, BorderLayout.CENTER);
+        filterRow.add(filterField, BorderLayout.CENTER);
         filterRow.add(contextRow, BorderLayout.EAST);
+
+        matchCase.setOpaque(false);
+        wholeWord.setOpaque(false);
+        regex.setOpaque(false);
+        matchCase.setFont(UiFonts.ui(11f));
+        wholeWord.setFont(UiFonts.ui(11f));
+        regex.setFont(UiFonts.ui(11f));
+        matchCase.setToolTipText("Match upper and lower case exactly");
+        wholeWord.setToolTipText("Match whole words only");
+        regex.setToolTipText("Treat the condition as a regular expression");
+        matchCase.addActionListener(e -> applyFilter());
+        wholeWord.addActionListener(e -> applyFilter());
+        regex.addActionListener(e -> {
+            syncMatchModeEnabled();
+            applyFilter();
+        });
+        syncMatchModeEnabled();
+
+        JPanel optionRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+        optionRow.setOpaque(false);
+        optionRow.add(orMatch);
+        optionRow.add(andMatch);
+        optionRow.add(matchCase);
+        optionRow.add(wholeWord);
+        optionRow.add(regex);
 
         JPanel header = new JPanel(new BorderLayout(0, 4));
         header.add(title, BorderLayout.NORTH);
-        header.add(filterRow, BorderLayout.SOUTH);
+        JPanel headerSouth = new JPanel(new BorderLayout(0, 2));
+        headerSouth.setOpaque(false);
+        headerSouth.add(filterRow, BorderLayout.NORTH);
+        headerSouth.add(optionRow, BorderLayout.SOUTH);
+        header.add(headerSouth, BorderLayout.SOUTH);
 
         configureTable();
         ThemeManager.addListener(table::repaint);
@@ -200,7 +222,7 @@ public final class FileFilterPanel extends JPanel {
     }
 
     private void rememberFilter() {
-        SearchHistory.rememberLast(FILTER_HISTORY, comboText(filterField), false);
+        SearchHistory.rememberLast(FILTER_HISTORY, comboText(filterField));
         reloadHistory();
     }
 
@@ -221,7 +243,7 @@ public final class FileFilterPanel extends JPanel {
     private static void setComboEditorText(JComboBox<String> combo, String text) {
         String value = text == null ? "" : text;
         combo.getEditor().setItem(value);
-        if (value.isEmpty()) {
+        if (value.isBlank()) {
             combo.setSelectedIndex(-1);
             combo.getEditor().setItem("");
         }
@@ -236,7 +258,7 @@ public final class FileFilterPanel extends JPanel {
         if (item == null) {
             item = combo.getSelectedItem();
         }
-        return item == null ? "" : item.toString();
+        return item == null ? "" : item.toString().trim();
     }
 
     public void setOnJump(IntConsumer onJump) {
@@ -333,8 +355,14 @@ public final class FileFilterPanel extends JPanel {
         SwingUtilities.invokeLater(() -> onJump.accept(line));
     }
 
+    private void syncMatchModeEnabled() {
+        boolean enabled = !regex.isSelected();
+        orMatch.setEnabled(enabled);
+        andMatch.setEnabled(enabled);
+    }
+
     private void applyFilter() {
-        List<String> terms = LineFilters.parseTerms(comboText(filterField));
+        List<String> terms = LineFilters.parseTerms(comboText(filterField), regex.isSelected());
         if (source.isEmpty()) {
             setRows(List.of(), "Open a file");
             return;
@@ -344,7 +372,15 @@ public final class FileFilterPanel extends JPanel {
             return;
         }
         int context = (Integer) contextSpinner.getValue();
-        List<Row> rows = LineFilters.filterWithContext(source, terms, context, andMatch.isSelected());
+        LineFilters.Options options = new LineFilters.Options(
+                andMatch.isSelected(), matchCase.isSelected(), wholeWord.isSelected(), regex.isSelected());
+        List<Row> rows;
+        try {
+            rows = LineFilters.filterWithContext(source, terms, context, options);
+        } catch (java.util.regex.PatternSyntaxException ex) {
+            setRows(List.of(), "Invalid regex");
+            return;
+        }
         int hits = 0;
         for (Row row : rows) {
             if (row.hit()) {

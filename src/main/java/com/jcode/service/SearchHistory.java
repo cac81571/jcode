@@ -58,40 +58,28 @@ public final class SearchHistory {
     }
 
     public static void remember(Kind kind, String value) {
-        remember(kind, value, true);
-    }
-
-    public static void remember(Kind kind, String value, boolean trim) {
         if (kind == null || value == null) {
             return;
         }
-        String stored = trim ? value.trim() : value;
-        if (stored.isEmpty()) {
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
             return;
         }
-        save(kind, MruHistory.promote(load(kind, trim), stored, MAX));
+        save(kind, MruHistory.promote(load(kind), trimmed, MAX));
     }
 
     public static List<String> all(Kind kind) {
-        return List.copyOf(load(kind, kind != Kind.FILE_FILTER));
+        return List.copyOf(load(kind));
     }
 
     /** Remembers {@code value} as the value to restore next time, including blank. */
     public static void rememberLast(Kind kind, String value) {
-        rememberLast(kind, value, true);
-    }
-
-    /**
-     * Remembers the restore value. {@code trim} false keeps leading and trailing spaces,
-     * which FileFilter uses so a term can include spaces.
-     */
-    public static void rememberLast(Kind kind, String value, boolean trim) {
         if (kind == null) {
             return;
         }
-        String stored = value == null ? "" : (trim ? value.trim() : value);
-        PREFS.put(lastKey(kind), stored);
-        remember(kind, stored, trim);
+        String trimmed = value == null ? "" : value.trim();
+        PREFS.put(lastKey(kind), trimmed);
+        remember(kind, trimmed);
     }
 
     /** Last restored value. Falls back to the newest history entry when none was stored yet. */
@@ -103,7 +91,7 @@ public final class SearchHistory {
         if (!UNSET.equals(stored)) {
             return stored;
         }
-        List<String> items = load(kind, kind != Kind.FILE_FILTER);
+        List<String> items = load(kind);
         return items.isEmpty() ? "" : items.get(0);
     }
 
@@ -118,14 +106,14 @@ public final class SearchHistory {
         return kind.key + ".last";
     }
 
-    private static List<String> load(Kind kind, boolean trim) {
+    private static List<String> load(Kind kind) {
         String raw = PREFS.get(kind.key, "");
-        if (raw.isEmpty() || (trim && raw.isBlank())) {
+        if (raw.isBlank()) {
             return new ArrayList<>();
         }
         List<String> list = new ArrayList<>();
         for (String part : raw.split(SEP, -1)) {
-            if (trim ? !part.isBlank() : !part.isEmpty()) {
+            if (!part.isBlank()) {
                 list.add(part);
             }
         }

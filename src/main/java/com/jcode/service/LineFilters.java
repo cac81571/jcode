@@ -2,9 +2,10 @@ package com.jcode.service;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Comma-separated line filters with optional ±context rows. Terms match by OR or AND. */
 public final class LineFilters {
@@ -24,34 +25,54 @@ public final class LineFilters {
         }
     }
 
+    public record Options(boolean matchAll, boolean matchCase, boolean wholeWord, boolean regex) {
+        public static Options defaults() {
+            return new Options(false, false, false, false);
+        }
+    }
+
     public static List<String> parseTerms(String query) {
-        if (query == null || query.isEmpty()) {
+        return parseTerms(query, false);
+    }
+
+    /**
+     * Literal mode splits on commas and trims each term. Regex mode keeps the whole
+     * trimmed query as one pattern, so commas stay inside the expression.
+     */
+    public static List<String> parseTerms(String query, boolean regex) {
+        if (query == null || query.isBlank()) {
             return List.of();
         }
+        if (regex) {
+            return List.of(query.trim());
+        }
         List<String> terms = new ArrayList<>();
-        for (String part : query.split(",", -1)) {
-            if (!part.isEmpty() && !terms.contains(part)) {
-                terms.add(part);
+        for (String part : query.split(",")) {
+            String term = part.trim();
+            if (!term.isEmpty() && !terms.contains(term)) {
+                terms.add(term);
             }
         }
         return List.copyOf(terms);
     }
 
     public static boolean matchesAny(String line, List<String> terms) {
-        return matches(line, terms, false);
+        return matches(line, terms, Options.defaults());
     }
 
     public static boolean matchesAll(String line, List<String> terms) {
-        return matches(line, terms, true);
+        return matches(line, terms, new Options(true, false, false, false));
     }
 
-    public static boolean matches(String line, List<String> terms, boolean matchAll) {
+    public static boolean matches(String line, List<String> terms, Options options) {
         if (terms == null || terms.isEmpty() || line == null) {
             return false;
         }
-        String lower = line.toLowerCase(Locale.ROOT);
-        for (String term : terms) {
-            boolean hit = term != null && lower.contains(term.toLowerCase(Locale.ROOT));
+        Options opt = options == null ? Options.defaults() : options;
+        List<Pattern> patterns = compileTerms(terms, opt);
+        boolean matchAll = opt.matchAll() && !opt.regex();
+        for (Pattern pattern : patterns) {
+            boolean hit = pattern.matcher(line).find();
             if (matchAll && !hit) {
                 return false;
             }
@@ -67,18 +88,28 @@ public final class LineFilters {
      * {@code matchAll} requires every term on the same line.
      */
     public static List<Row> filterWithContext(String source, List<String> terms, int context) {
-        return filterWithContext(source, terms, context, false);
+        return filterWithContext(source, terms, context, Options.defaults());
     }
 
     public static List<Row> filterWithContext(String source, List<String> terms, int context, boolean matchAll) {
+        return filterWithContext(source, terms, context, new Options(matchAll, false, false, false));
+    }
+
+    public static List<Row> filterWithContext(String source, List<String> terms, int context, Options options) {
         if (source == null || terms == null || terms.isEmpty()) {
             return List.of();
         }
+        Options opt = options == null ? Options.defaults() : options;
+        List<Pattern> patterns = compileTerms(terms, opt);
         String normalized = source.replace("\r\n", "\n").replace('\r', '\n');
         String[] lines = normalized.split("\n", -1);
         Set<Integer> hits = new TreeSet<>();
         for (int i = 0; i < lines.length; i++) {
-            if (matches(lines[i], terms, matchAll)) {
+            String line = lines[i];
+            if (opt.regex() && line.length() > SearchService.MAX_LINE_CHARS) {
+                continue;
+            }
+            if (matchesCompiled(line, patterns, opt.matchAll() && !opt.regex())) {
                 hits.add(i + 1);
             }
         }
@@ -96,33 +127,78 @@ public final class LineFilters {
                 }
                 text = text.replace('\t', ' ');
                 boolean hit = hits.contains(lineNo);
-                int[][] spans = hit ? spansFor(text, terms) : new int[0][];
+                int[][] spans = hit ? spansForPatterns(text, patterns) : new int[0][];
                 rows.add(new Row(lineNo, text, hit, methods.at(lineNo), spans));
             }
         }
         return List.copyOf(rows);
     }
 
-    /** Case-insensitive substring spans for every term occurrence; overlapping ranges merged. */
-    static int[][] spansFor(String text, List<String> terms) {
-        if (text == null || text.isEmpty() || terms == null || terms.isEmpty()) {
-            return new int[0][];
+    static List<Pattern> compileTerms(List<String> terms, Options options) {
+        Options opt = options == null ? Options.defaults() : options;
+        List<Pattern> patterns = new ArrayList<>();
+        if (terms == null) {
+            return patterns;
         }
-        String lower = text.toLowerCase(Locale.ROOT);
-        List<int[]> spans = new ArrayList<>();
         for (String term : terms) {
             if (term == null || term.isEmpty()) {
                 continue;
             }
-            String needle = term.toLowerCase(Locale.ROOT);
-            int from = 0;
-            while (from <= lower.length() - needle.length()) {
-                int idx = lower.indexOf(needle, from);
-                if (idx < 0) {
+            patterns.add(compileTerm(term, opt));
+        }
+        return patterns;
+    }
+
+    private static Pattern compileTerm(String term, Options options) {
+        String patternText = options.regex() ? term : Pattern.quote(term);
+        if (options.wholeWord()) {
+            patternText = "\\b(?:" + patternText + ")\\b";
+        }
+        int flags = 0;
+        if (!options.matchCase()) {
+            flags |= Pattern.CASE_INSENSITIVE;
+            if (!SearchQuery.isAscii(term)) {
+                flags |= Pattern.UNICODE_CASE;
+            }
+        }
+        return Pattern.compile(patternText, flags);
+    }
+
+    private static boolean matchesCompiled(String line, List<Pattern> patterns, boolean matchAll) {
+        if (patterns.isEmpty() || line == null) {
+            return false;
+        }
+        for (Pattern pattern : patterns) {
+            boolean hit = pattern.matcher(line).find();
+            if (matchAll && !hit) {
+                return false;
+            }
+            if (!matchAll && hit) {
+                return true;
+            }
+        }
+        return matchAll;
+    }
+
+    /** Spans for every term occurrence; overlapping ranges merged. */
+    static int[][] spansFor(String text, List<String> terms) {
+        return spansForPatterns(text, compileTerms(terms, Options.defaults()));
+    }
+
+    static int[][] spansForPatterns(String text, List<Pattern> patterns) {
+        if (text == null || text.isEmpty() || patterns == null || patterns.isEmpty()) {
+            return new int[0][];
+        }
+        List<int[]> spans = new ArrayList<>();
+        for (Pattern pattern : patterns) {
+            Matcher matcher = pattern.matcher(text);
+            while (matcher.find()) {
+                if (matcher.end() > matcher.start()) {
+                    spans.add(new int[]{matcher.start(), matcher.end()});
+                }
+                if (matcher.end() == matcher.start()) {
                     break;
                 }
-                spans.add(new int[]{idx, idx + needle.length()});
-                from = idx + 1;
             }
         }
         if (spans.isEmpty()) {
