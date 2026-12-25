@@ -106,6 +106,8 @@ public final class FileTreePanel extends JPanel {
     private Path pendingReveal;
     private List<Path> openEditorFiles = List.of();
     private Path highlightedOpenEditor;
+    /** File set whose files are currently shown in {@link #fileSetFilesTree}. */
+    private String fileSetFilesShownName;
     private DefaultMutableTreeNode fullTreeRoot;
     private int treeBuildSeq;
 
@@ -480,6 +482,7 @@ public final class FileTreePanel extends JPanel {
                 }
                 onPreviewFile.accept(file);
                 onOpenFile.accept(file);
+                restoreFileSetFileSelection(List.of(file));
             }
 
             @Override
@@ -712,17 +715,23 @@ public final class FileTreePanel extends JPanel {
     }
 
     private void refreshFileSetFiles() {
-        DefaultMutableTreeNode hiddenRoot = new DefaultMutableTreeNode("fileset-files");
         FileSetEntry entry = selectedFileSetEntry();
+        String name = entry == null ? null : entry.name();
+        List<Path> keepSelection = name != null && name.equals(fileSetFilesShownName)
+                ? selectedFileSetFiles()
+                : List.of();
+        DefaultMutableTreeNode hiddenRoot = new DefaultMutableTreeNode("fileset-files");
         if (entry == null) {
             hiddenRoot.add(new DefaultMutableTreeNode("Select a File Set"));
             fileSetFilesTree.setModel(new DefaultTreeModel(hiddenRoot));
+            fileSetFilesShownName = null;
             return;
         }
         FileSetStore.FileSet set = FileSetStore.get(entry.name());
         if (set == null || set.files().isEmpty()) {
             hiddenRoot.add(new DefaultMutableTreeNode("No files"));
             fileSetFilesTree.setModel(new DefaultTreeModel(hiddenRoot));
+            fileSetFilesShownName = entry.name();
             return;
         }
 
@@ -777,6 +786,38 @@ public final class FileTreePanel extends JPanel {
         for (int i = 0; i < hiddenRoot.getChildCount(); i++) {
             DefaultMutableTreeNode child = (DefaultMutableTreeNode) hiddenRoot.getChildAt(i);
             fileSetFilesTree.expandPath(new TreePath(child.getPath()));
+        }
+        fileSetFilesShownName = entry.name();
+        restoreFileSetFileSelection(keepSelection);
+    }
+
+    private void restoreFileSetFileSelection(List<Path> files) {
+        if (files == null || files.isEmpty()) {
+            return;
+        }
+        Object modelRoot = fileSetFilesTree.getModel().getRoot();
+        if (!(modelRoot instanceof DefaultMutableTreeNode rootNode)) {
+            return;
+        }
+        LinkedHashSet<Path> wanted = new LinkedHashSet<>();
+        for (Path file : files) {
+            if (file != null) {
+                wanted.add(file.toAbsolutePath().normalize());
+            }
+        }
+        List<TreePath> paths = new ArrayList<>();
+        for (int i = 0; i < rootNode.getChildCount(); i++) {
+            DefaultMutableTreeNode project = (DefaultMutableTreeNode) rootNode.getChildAt(i);
+            for (int j = 0; j < project.getChildCount(); j++) {
+                DefaultMutableTreeNode child = (DefaultMutableTreeNode) project.getChildAt(j);
+                if (child.getUserObject() instanceof OpenFileNode fileNode
+                        && wanted.contains(fileNode.path().toAbsolutePath().normalize())) {
+                    paths.add(new TreePath(child.getPath()));
+                }
+            }
+        }
+        if (!paths.isEmpty()) {
+            fileSetFilesTree.setSelectionPaths(paths.toArray(TreePath[]::new));
         }
     }
 
