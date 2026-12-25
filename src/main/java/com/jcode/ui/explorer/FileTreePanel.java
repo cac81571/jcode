@@ -88,6 +88,8 @@ public final class FileTreePanel extends JPanel {
     private final JScrollPane fileSetFilesScroll = new JScrollPane(fileSetFilesTree);
     private final JButton saveFileSetBtn = new JButton("Save File Set");
     private final JButton saveFileSetOnTabBtn = new JButton("Save File Set");
+    private final JButton addFileSetBtn = new JButton("Add");
+    private final JButton removeFileSetFileBtn = new JButton("Remove");
     private final JButton openFileSetBtn = new JButton("Open");
     private final JButton renameFileSetBtn = new JButton("Rename");
     private final JButton deleteFileSetBtn = new JButton("Delete");
@@ -182,21 +184,31 @@ public final class FileTreePanel extends JPanel {
         openEditorsTab.add(openEditorsScroll, BorderLayout.CENTER);
         openEditorsTab.add(openActions, BorderLayout.SOUTH);
 
+        addFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
+        removeFileSetFileBtn.setMargin(new Insets(2, 8, 2, 8));
         openFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
         renameFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
         deleteFileSetBtn.setMargin(new Insets(2, 8, 2, 8));
+        addFileSetBtn.setFocusable(false);
+        removeFileSetFileBtn.setFocusable(false);
         openFileSetBtn.setFocusable(false);
         renameFileSetBtn.setFocusable(false);
         deleteFileSetBtn.setFocusable(false);
+        addFileSetBtn.setToolTipText("Add the current editor file to the selected file set");
+        removeFileSetFileBtn.setToolTipText("Remove the selected files from this file set");
         openFileSetBtn.setToolTipText("Open files in the selected file set");
         renameFileSetBtn.setToolTipText("Rename the selected file set");
         deleteFileSetBtn.setToolTipText("Delete the selected file set");
+        addFileSetBtn.addActionListener(e -> addCurrentFileToSelectedFileSet());
+        removeFileSetFileBtn.addActionListener(e -> removeSelectedFileSetFiles());
         openFileSetBtn.addActionListener(e -> openSelectedFileSet());
         renameFileSetBtn.addActionListener(e -> renameSelectedFileSet());
         deleteFileSetBtn.addActionListener(e -> deleteSelectedFileSet());
         JPanel fileSetActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         fileSetActions.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
         fileSetActions.add(saveFileSetOnTabBtn);
+        fileSetActions.add(addFileSetBtn);
+        fileSetActions.add(removeFileSetFileBtn);
         fileSetActions.add(openFileSetBtn);
         fileSetActions.add(renameFileSetBtn);
         fileSetActions.add(deleteFileSetBtn);
@@ -480,11 +492,15 @@ public final class FileTreePanel extends JPanel {
                 maybeShowFileSetFilesPopup(e);
             }
         });
+        fileSetFilesTree.addTreeSelectionListener(e -> updateFileSetActionsEnabled());
         fileSetFilesTree.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
                 if (e.getKeyCode() == KeyEvent.VK_ENTER) {
                     openSelectedFileSetFile();
+                    e.consume();
+                } else if (e.getKeyCode() == KeyEvent.VK_DELETE) {
+                    removeSelectedFileSetFiles();
                     e.consume();
                 }
             }
@@ -674,6 +690,7 @@ public final class FileTreePanel extends JPanel {
         }
         rebuildOpenEditorsTree();
         updateSaveFileSetEnabled();
+        updateFileSetActionsEnabled();
     }
 
     public void refreshFileSets() {
@@ -847,10 +864,12 @@ public final class FileTreePanel extends JPanel {
             highlightedOpenEditor = null;
             openEditorsTree.clearSelection();
             openEditorsTree.repaint();
+            updateFileSetActionsEnabled();
             return;
         }
         highlightedOpenEditor = file.toAbsolutePath().normalize();
         restoreOpenEditorHighlight();
+        updateFileSetActionsEnabled();
     }
 
     private void restoreOpenEditorHighlight() {
@@ -1098,6 +1117,108 @@ public final class FileTreePanel extends JPanel {
         onFileSetsChanged.run();
     }
 
+    private void addCurrentFileToSelectedFileSet() {
+        FileSetEntry entry = selectedFileSetEntry();
+        if (entry == null) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Select a file set first.",
+                    "Add",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Path current = currentEditorFile();
+        if (current == null) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "No current file to add.",
+                    "Add",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        FileSetStore.FileSet set = FileSetStore.get(entry.name());
+        if (set == null) {
+            refreshFileSets();
+            return;
+        }
+        List<Path> files = new ArrayList<>(set.files());
+        for (Path file : files) {
+            if (file != null && current.equals(file.toAbsolutePath().normalize())) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        "This file is already in the file set.",
+                        "Add",
+                        JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+        }
+        if (files.size() >= FileSetStore.maxFiles()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "This file set already has " + FileSetStore.maxFiles() + " files.",
+                    "Add",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        files.add(current);
+        if (!FileSetStore.replaceFiles(entry.name(), files)) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Failed to add the file.",
+                    "Add",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        refreshFileSets();
+        selectFileSetName(entry.name());
+        onFileSetsChanged.run();
+    }
+
+    private void removeSelectedFileSetFiles() {
+        FileSetEntry entry = selectedFileSetEntry();
+        List<Path> selected = selectedFileSetFiles();
+        if (entry == null || selected.isEmpty()) {
+            return;
+        }
+        FileSetStore.FileSet set = FileSetStore.get(entry.name());
+        if (set == null) {
+            refreshFileSets();
+            return;
+        }
+        LinkedHashSet<Path> drop = new LinkedHashSet<>();
+        for (Path file : selected) {
+            if (file != null) {
+                drop.add(file.toAbsolutePath().normalize());
+            }
+        }
+        List<Path> remaining = new ArrayList<>();
+        for (Path file : set.files()) {
+            if (file == null) {
+                continue;
+            }
+            Path abs = file.toAbsolutePath().normalize();
+            if (!drop.contains(abs)) {
+                remaining.add(abs);
+            }
+        }
+        if (remaining.size() == set.files().size()) {
+            return;
+        }
+        if (!FileSetStore.replaceFiles(entry.name(), remaining)) {
+            return;
+        }
+        refreshFileSets();
+        selectFileSetName(entry.name());
+        onFileSetsChanged.run();
+    }
+
+    private Path currentEditorFile() {
+        if (highlightedOpenEditor != null && Files.isRegularFile(highlightedOpenEditor)) {
+            return highlightedOpenEditor;
+        }
+        return null;
+    }
+
     private void openSelectedFileSet() {
         FileSetEntry entry = selectedFileSetEntry();
         if (entry == null) {
@@ -1206,6 +1327,8 @@ public final class FileTreePanel extends JPanel {
 
     private void updateFileSetActionsEnabled() {
         boolean selected = selectedFileSetEntry() != null;
+        addFileSetBtn.setEnabled(selected && currentEditorFile() != null);
+        removeFileSetFileBtn.setEnabled(selected && !selectedFileSetFiles().isEmpty());
         openFileSetBtn.setEnabled(selected);
         renameFileSetBtn.setEnabled(selected);
         deleteFileSetBtn.setEnabled(selected);
@@ -1303,22 +1426,30 @@ public final class FileTreePanel extends JPanel {
         if (path != null && !fileSetFilesTree.isPathSelected(path)) {
             fileSetFilesTree.setSelectionPath(path);
         }
-        Path selected = selectedFileSetFile();
-        if (selected == null) {
+        List<Path> selectedFiles = selectedFileSetFiles();
+        if (selectedFiles.isEmpty()) {
             return;
         }
+        Path selected = selectedFiles.size() == 1 ? selectedFiles.getFirst() : null;
         JPopupMenu menu = new JPopupMenu();
-        JMenuItem open = new JMenuItem("Open");
-        open.setEnabled(Files.isRegularFile(selected));
-        open.addActionListener(ev -> openSelectedFileSetFile());
-        menu.add(open);
-        menu.addSeparator();
-        JMenuItem copyName = new JMenuItem("Copy File Name");
-        copyName.addActionListener(ev -> ClipboardPaths.copyFileName(selected));
-        menu.add(copyName);
-        JMenuItem copyPath = new JMenuItem("Copy Path");
-        copyPath.addActionListener(ev -> ClipboardPaths.copyAbsolutePath(selected));
-        menu.add(copyPath);
+        if (selected != null) {
+            JMenuItem open = new JMenuItem("Open");
+            open.setEnabled(Files.isRegularFile(selected));
+            open.addActionListener(ev -> openSelectedFileSetFile());
+            menu.add(open);
+        }
+        JMenuItem remove = new JMenuItem("Remove from File Set");
+        remove.addActionListener(ev -> removeSelectedFileSetFiles());
+        menu.add(remove);
+        if (selected != null) {
+            menu.addSeparator();
+            JMenuItem copyName = new JMenuItem("Copy File Name");
+            copyName.addActionListener(ev -> ClipboardPaths.copyFileName(selected));
+            menu.add(copyName);
+            JMenuItem copyPath = new JMenuItem("Copy Path");
+            copyPath.addActionListener(ev -> ClipboardPaths.copyAbsolutePath(selected));
+            menu.add(copyPath);
+        }
         menu.show(fileSetFilesTree, e.getX(), e.getY());
     }
 

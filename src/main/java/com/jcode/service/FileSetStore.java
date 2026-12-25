@@ -96,6 +96,24 @@ public final class FileSetStore {
         return true;
     }
 
+    /**
+     * Replaces the files of an existing set. Missing files already in the set are kept.
+     *
+     * @return false if the set does not exist
+     */
+    public static boolean replaceFiles(String name, List<Path> files) {
+        if (name == null || name.isBlank()) {
+            return false;
+        }
+        String key = name.trim();
+        if (!loadIndex().contains(key)) {
+            return false;
+        }
+        List<String> paths = normalizeStoredFiles(files);
+        PREFS.put(KEY_PREFIX + key, String.join(String.valueOf(UNIT), paths));
+        return true;
+    }
+
     public static boolean rename(String oldName, String newName) {
         if (oldName == null || newName == null) {
             return false;
@@ -151,6 +169,14 @@ public final class FileSetStore {
     }
 
     private static List<String> normalizeFiles(List<Path> files) {
+        return normalizeFiles(files, true);
+    }
+
+    private static List<String> normalizeStoredFiles(List<Path> files) {
+        return normalizeFiles(files, false);
+    }
+
+    private static List<String> normalizeFiles(List<Path> files, boolean existingOnly) {
         List<String> paths = new ArrayList<>();
         if (files == null) {
             return paths;
@@ -160,7 +186,7 @@ public final class FileSetStore {
                 continue;
             }
             Path abs = file.toAbsolutePath().normalize();
-            if (!Files.isRegularFile(abs)) {
+            if (existingOnly && !Files.isRegularFile(abs)) {
                 continue;
             }
             String value = abs.toString();
@@ -172,6 +198,10 @@ public final class FileSetStore {
             }
         }
         return paths;
+    }
+
+    public static int maxFiles() {
+        return MAX_FILES;
     }
 
     private static List<Path> loadFiles(String name) {
